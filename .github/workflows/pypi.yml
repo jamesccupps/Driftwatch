@@ -1,0 +1,76 @@
+# Publishes the package to PyPI (https://pypi.org/project/driftwatch-audit/) for a release tag, so
+# `pipx install driftwatch-audit` gets the same version as the release's downloads. ("driftwatch" was taken.)
+#
+# Runs only when the repository variable PYPI is "on": PyPI trusts this workflow through Trusted Publishing (the
+# project's settings on pypi.org name this repository, this file and the `pypi` environment), and the publish job
+# signs in with GitHub's OIDC token. There is no PyPI password or API token anywhere.
+#
+# Hardening as in release.yml: actions pinned by SHA, no ${{ }} in run scripts, the build tools pinned by version
+# and hash with no isolated environment (so those are exactly what builds it), and the job that can publish runs
+# nothing but the publish action.
+name: PyPI
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to publish (e.g. v1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: vars.PYPI == 'on'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Work out which tag we are publishing
+        id: tag
+        env:
+          TAG_INPUT: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          TAG="${TAG_INPUT:-$REF_NAME}"
+          case "$TAG" in *[!A-Za-z0-9.]*) echo "::error::refusing '$TAG'"; exit 1 ;; esac
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::expected a tag like v1.0.0"; exit 1; fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Build the sdist and wheel
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r packaging/requirements-pypi.txt
+          python -m build --no-isolation
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pypi-dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write   # Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: pypi-dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3

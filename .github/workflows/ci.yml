@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Least privilege: the tests only read the repository.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: tests (${{ matrix.os }} / py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Driftwatch is the standard library only, so it should behave the same everywhere: the tests prove it on
+        # the oldest and newest Python it supports, on all three systems.
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.10", "3.14"]
+
+    steps:
+      # Pinned by commit SHA, not tag: tags are mutable. Dependabot updates these and the trailing comment says
+      # which version each SHA is.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false   # nothing here pushes; keep the token out of .git/config
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install Tk and a display (Linux)
+        # The window's tests need Tk and a screen. Windows and macOS runners have both.
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-tk xvfb
+
+      - name: Tests (Linux, under a virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python -m unittest discover -s tests -v
+
+      - name: Tests
+        if: runner.os != 'Linux'
+        run: python -m unittest discover -s tests -v
+
+      - name: The window opens and closes (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python driftwatch_gui.py --selftest
+
+      - name: The window opens and closes
+        if: runner.os != 'Linux'
+        run: python driftwatch_gui.py --selftest
+
+  self-audit:
+    # Driftwatch run on its own history, the way anyone would run it. It never fails the build: the patterns and
+    # the made-up Keeper case in tests/ are full of the very words it looks for, so it flags itself, and the
+    # report (an artifact of every run) shows exactly what it found here. Nothing is hidden from it.
+    name: Driftwatch on itself
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Audit this repository
+        run: python driftwatch.py --repos . --all-commits -o self-audit/report.html
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: self-audit
+          path: self-audit/

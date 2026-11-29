@@ -1,0 +1,191 @@
+# Builds the Windows downloads for a release tag (v1.2.3), tests them as a person would use them, and attaches
+# them to the release with their checksums.
+#
+#   windows  – tests, then PyInstaller: Driftwatch.exe (one file, no console), Driftwatch-win64.zip, SHA256SUMS.txt;
+#              the exe is run: its window opens and closes, and --cli audits this repository.
+#   sign     – Authenticode as James Cupps through Azure Artifact Signing, the same account and profile as Slate,
+#              NoteForge and PingerPlot. Runs only when the repository variable SIGNING is "on": Azure accepts
+#              GitHub's OIDC token only from a repository it has a federated credential for (subject
+#              repo:jamesccupps/Driftwatch:environment:release), and the AZURE_* secrets name the app registration.
+#   publish  – creates the release from release-notes/<tag>.md and uploads the files. A file already on a release is
+#              never replaced: a bad file is fixed with a new version.
+#
+# Hardening, as in the other repositories: actions pinned by commit SHA; no ${{ }} inside run scripts (values reach
+# the shell through env:); build tools pinned by version and hash; the job that can publish runs nothing but gh;
+# checkouts don't leave the token in .git/config.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Build and test the Windows downloads
+    runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Work out the tag
+        id: tag
+        shell: bash
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          case "$REF_NAME" in *[!A-Za-z0-9.]*) echo "::error::unexpected tag '$REF_NAME'"; exit 1 ;; esac
+          if ! [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::expected a tag like v1.2.3"; exit 1; fi
+          echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0   # the exe's smoke test audits this repository's history
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: The tag matches the version in driftwatch.py
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          v=$(python -c "import driftwatch; print(driftwatch.VERSION)")
+          if [ "v$v" != "$TAG" ]; then echo "::error::$TAG but driftwatch.py says $v"; exit 1; fi
+
+      - name: Tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Install the build tools (pinned by hash)
+        run: python -m pip install --require-hashes --only-binary=:all: -r packaging/requirements-build.txt
+
+      - name: Build Driftwatch.exe
+        run: python -I packaging/build_windows.py --build
+
+      - name: Run the exe (window, then an audit from the command line)
+        run: python -I packaging/build_windows.py --test
+
+      - name: Zip and checksums
+        run: python -I packaging/build_windows.py --package
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: driftwatch-windows-${{ steps.tag.outputs.tag }}
+          path: |
+            dist/Driftwatch.exe
+            dist/Driftwatch-win64.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  sign:
+    name: Sign the program
+    needs: windows
+    if: vars.SIGNING == 'on'
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write   # the OIDC token Azure signs in with
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.windows.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: driftwatch-windows-${{ needs.windows.outputs.tag }}
+          path: dist
+
+      - name: Sign in to Azure (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906  # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install the ArtifactSigning module
+        shell: pwsh
+        run: Install-Module -Name ArtifactSigning -RequiredVersion 0.1.8 -Repository PSGallery -Scope CurrentUser -Force
+
+      - name: Sign Driftwatch.exe
+        shell: pwsh
+        run: pwsh packaging/authenticode.ps1 dist/Driftwatch.exe
+
+      - name: The signed exe still runs, then zip and checksums again
+        run: |
+          python -I packaging/build_windows.py --test
+          python -I packaging/build_windows.py --package
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: driftwatch-signed-${{ needs.windows.outputs.tag }}
+          path: |
+            dist/Driftwatch.exe
+            dist/Driftwatch-win64.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    name: Attach to the release
+    needs: [windows, sign]
+    if: always() && needs.windows.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # creating a release and uploading its assets
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.windows.outputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: ${{ needs.sign.result == 'success' && 'driftwatch-signed-' || 'driftwatch-windows-' }}${{ needs.windows.outputs.tag }}
+          path: dist
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.windows.outputs.tag }}
+          SIGNED: ${{ needs.sign.result == 'success' }}
+        shell: bash
+        run: |
+          echo "Signed: $SIGNED"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            notes="release-notes/$TAG.md"
+            if [ -f "$notes" ]; then
+              gh release create "$TAG" --title "Driftwatch ${TAG#v}" --notes-file "$notes" --verify-tag --latest
+            else
+              gh release create "$TAG" --title "Driftwatch ${TAG#v}" --notes-from-tag --verify-tag --latest
+            fi
+          fi
+          files=(dist/Driftwatch-win64.zip dist/Driftwatch.exe dist/SHA256SUMS.txt)
+          # A file already on the release is never replaced: Scoop's bucket recorded its hash and copies may have
+          # been downloaded. The same bytes are skipped; other bytes stop the job before anything is uploaded.
+          assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | [.name, (.digest // "")] | @tsv')
+          declare -A have=()
+          while IFS=$'\t' read -r name digest; do
+            if [ -n "$name" ]; then have[$name]=$digest; fi
+          done <<< "$assets"
+          todo=()
+          for f in "${files[@]}"; do
+            name=$(basename "$f")
+            if [ -z "${have[$name]+set}" ]; then todo+=("$f"); continue; fi
+            want="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
+            if [ "${have[$name]}" = "$want" ]; then
+              echo "$name is already on $TAG, the same file."
+            else
+              echo "::error title=Published file::$name is already on $TAG with other contents. Fix it with a new version."
+              exit 1
+            fi
+          done
+          for f in "${todo[@]}"; do gh release upload "$TAG" "$f"; done

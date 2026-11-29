@@ -1,0 +1,53 @@
+name: Bug report
+description: Something doesn't work (a crash, a wrong report, the window).
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      placeholder: |
+        1. Added C:\code with 12 repositories
+        2. Ticked Claude Code sessions
+        3. Run audit → …
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: In the window, Details shows the run's log and any error. Paste the end of it here.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Driftwatch version
+      placeholder: "1.0.0 (Help → About)"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How do you run it?
+      options:
+        - Driftwatch.exe
+        - From source (Driftwatch.cmd, driftwatch.sh, python)
+        - Scoop
+        - pipx / pip

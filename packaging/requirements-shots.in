@@ -1,0 +1,2 @@
+# Pillow grabs the window for the screenshots workflow only. Driftwatch itself needs nothing outside the standard library.
+pillow==13.0.0

@@ -1,0 +1,16 @@
+name: Idea
+description: A check, a source of logs, or something the window should do.
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like it to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it catch, or save you?
+      description: A real case helps most.

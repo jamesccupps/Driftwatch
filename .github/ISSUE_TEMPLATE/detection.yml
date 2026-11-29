@@ -1,0 +1,53 @@
+name: Missed finding or false alarm
+description: Driftwatch missed something it should flag, or flagged something it shouldn't.
+title: "[Detection] "
+labels: ["detection"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These are the most useful reports: each one becomes a test, so it stays fixed.
+        Please trim anything private from the excerpt. A made-up example that behaves the same way is fine.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Which way was it wrong?
+      options:
+        - It missed something it should flag
+        - It flagged something that's fine
+        - It flagged it, but at the wrong level
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Where was it?
+      options:
+        - A git commit
+        - A rule or memory file (CLAUDE.md, AGENTS.md, notes)
+        - A Claude Code transcript
+        - A subagent transcript
+        - A claude.ai chat export
+        - The Refusals and flags list
+        - The plain search
+    validations:
+      required: true
+  - type: textarea
+    id: excerpt
+    attributes:
+      label: The excerpt
+      description: The agent's message, the diff lines or the rule line, as short as still shows the problem.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should Driftwatch have said?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Driftwatch version
+      placeholder: "1.0.0 (Help → About)"
