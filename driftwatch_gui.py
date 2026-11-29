@@ -97,7 +97,7 @@ class App:
             self.guess_repos()
             self.s["first_run"] = False
         self.refresh_sessions_status()
-        threading.Thread(target=self.find_ollama, args=(False,), daemon=True).start()
+        self.find_ollama(False)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(100, self.poll)
 
@@ -401,8 +401,10 @@ class App:
         self.l_llm.configure(text=txt)
 
     def find_ollama(self, loud: bool):
+        """Ask the endpoint for its models off the main thread. Tk is only touched here, on the main thread:
+        reading a Tk variable from another thread crashes Tk on macOS."""
         url = self.v_url.get().strip() or DEFAULTS["llm_url"]
-        self.q.put(("ollama", dw.list_ollama_models(url), loud))
+        threading.Thread(target=lambda: self.q.put(("ollama", dw.list_ollama_models(url), loud)), daemon=True).start()
 
     def llm_dialog(self):
         d = tk.Toplevel(self.root)
@@ -417,8 +419,7 @@ class App:
                   wraplength=460, justify="left").grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 8))
         ttk.Label(f, text="Endpoint").grid(row=1, column=0, sticky="w")
         ttk.Entry(f, textvariable=self.v_url, width=44).grid(row=1, column=1, sticky="ew", padx=8)
-        ttk.Button(f, text="Find Ollama models", command=lambda: threading.Thread(
-            target=self.find_ollama, args=(True,), daemon=True).start()).grid(row=1, column=2, sticky="ew")
+        ttk.Button(f, text="Find Ollama models", command=lambda: self.find_ollama(True)).grid(row=1, column=2, sticky="ew")
         ttk.Label(f, text="Model").grid(row=2, column=0, sticky="w", pady=(6, 0))
         if self.models and not self.v_model.get().strip():
             self.v_model.set(self.models[0])

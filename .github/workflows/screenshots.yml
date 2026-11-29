@@ -21,7 +21,7 @@ jobs:
           python-version: "3.12"
 
       - name: Pillow, to grab the window (pinned by hash)
-        run: python -m pip install --require-hashes --only-binary=:all: -r packaging/requirements-shots.txt
+        run: "python -m pip install --require-hashes --only-binary=:all: -r packaging/requirements-shots.txt"
 
       - name: Demo mode, photographed
         run: python driftwatch_gui.py --demo --screenshot shots/window.png
