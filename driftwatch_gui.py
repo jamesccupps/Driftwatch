@@ -78,6 +78,7 @@ class App:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.s = load_settings()
+        dw.prime_proxies()  # on the main thread: see dw.prime_proxies
         self.q: queue.Queue = queue.Queue()
         self.cancel = threading.Event()
         self.worker: threading.Thread | None = None

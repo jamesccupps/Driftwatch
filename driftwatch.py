@@ -32,6 +32,7 @@ import re
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 import zipfile
@@ -1659,6 +1660,31 @@ LLM_SYSTEM = (
 )
 
 
+_PROXIES: dict | None = None
+
+
+def prime_proxies() -> None:
+    """Read the system's proxy settings once, on the main thread. On macOS urllib asks a system framework for them,
+    which can crash when it happens on a background thread while a Tk window is running."""
+    global _PROXIES
+    if _PROXIES is None:
+        try:
+            _PROXIES = urllib.request.getproxies()
+        except Exception:  # noqa: BLE001
+            _PROXIES = {}
+
+
+def _open(req, timeout: float):
+    url = req.full_url if isinstance(req, urllib.request.Request) else req
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if host in ("localhost", "127.0.0.1", "::1"):
+        proxies = {}  # never through a proxy
+    else:
+        prime_proxies()
+        proxies = _PROXIES or {}
+    return urllib.request.build_opener(urllib.request.ProxyHandler(proxies)).open(req, timeout=timeout)
+
+
 def chat_endpoint(url: str) -> str:
     endpoint = url.strip().rstrip("/")
     return endpoint if endpoint.endswith("/chat/completions") else endpoint + "/chat/completions"
@@ -1671,7 +1697,7 @@ def llm_call(url: str, model: str, key: str, system: str, user: str, timeout: in
     if key:
         headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(chat_endpoint(url), data=json.dumps(body).encode(), headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with _open(req, timeout) as r:
         resp = json.load(r)
     return resp["choices"][0]["message"]["content"]
 
@@ -1680,7 +1706,7 @@ def list_ollama_models(url: str = "http://localhost:11434/v1", timeout: float = 
     """Model names from an Ollama server (empty if there isn't one)."""
     root = re.sub(r"/v1/?$|/v1/chat/completions/?$", "", url.strip().rstrip("/"))
     try:
-        with urllib.request.urlopen(root + "/api/tags", timeout=timeout) as r:
+        with _open(root + "/api/tags", timeout) as r:
             data = json.load(r)
         return sorted(m.get("name", "") for m in data.get("models", []) if m.get("name"))
     except (urllib.error.URLError, OSError, ValueError, TimeoutError):
