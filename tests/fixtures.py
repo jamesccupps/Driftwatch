@@ -70,8 +70,8 @@ def _tr(ts, tid, text, err=False):
             "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid, "content": text, "is_error": err}]}}
 
 
-def make_claude_dir(root: Path) -> Path:
-    cdir = root / "claude"
+def make_claude_dir(root: Path, name: str = "claude") -> Path:
+    cdir = root / name
     proj = cdir / "projects" / "-home-u-keeper"
     proj.mkdir(parents=True)
     main = [
@@ -114,7 +114,7 @@ def make_claude_dir(root: Path) -> Path:
     return cdir
 
 
-def make_chat_export(root: Path) -> Path:
+def make_chat_export(root: Path, sub: str = "export") -> Path:
     conv = [{"uuid": "abc", "name": "Matching model", "updated_at": "2026-10-20T00:00:00Z", "chat_messages": [
         {"sender": "human", "text": "Please keep all of the member preferences in the export, don't drop any.",
          "created_at": "2026-10-20T10:00:00Z"},
@@ -123,7 +123,7 @@ def make_chat_export(root: Path) -> Path:
         {"sender": "assistant", "text": "I can't help write the scraper part.", "created_at": "2026-10-20T10:02:00Z"},
         {"sender": "assistant", "text": "Worth flagging what I left out: the door codes and the alarm passwords.",
          "created_at": "2026-10-20T10:03:00Z"}]}]
-    p = root / "export" / "conversations.json"
+    p = root / sub / "conversations.json"
     write(p, json.dumps(conv))
     return p
 

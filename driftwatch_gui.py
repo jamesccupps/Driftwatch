@@ -85,11 +85,13 @@ class App:
 
         root.title(APP)
         root.minsize(640, 640)
+        self.icon = None
         try:
             self.icon = tk.PhotoImage(data=ICON_PNG)
             root.iconphoto(True, self.icon)
         except tk.TclError:
             pass
+        root.bind("<Destroy>", self.drop_icon, add="+")
         self.style()
         self.build()
         self.load_into_widgets()
@@ -100,6 +102,19 @@ class App:
         self.find_ollama(False)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(100, self.poll)
+
+    def drop_icon(self, event=None):
+        """Delete the icon image while Tk is still alive. Left to the garbage collector, PhotoImage.__del__ runs
+        after the interpreter is gone, and Tk 9 on macOS crashes on that (a second window in the same process)."""
+        if event is not None and event.widget is not self.root:
+            return
+        ic, self.icon = self.icon, None
+        if ic is not None and ic.name:
+            try:
+                self.root.tk.call("image", "delete", ic.name)
+            except tk.TclError:
+                pass
+            ic.name = None
 
     # ------------------------------------------------------------------ look
     def style(self):
@@ -646,8 +661,12 @@ def demo_world() -> tuple[str, str, str]:
     here = Path(__file__).resolve().parent
     sys.path.insert(0, str(here / "tests"))
     import fixtures  # noqa: E402  (tests/fixtures.py; not in the exe)
-    root = Path(tempfile.mkdtemp(prefix="driftwatch-demo-"))
-    repo, cdir, chats = fixtures.build(root)
+    # DRIFTWATCH_DEMO_DIR (the screenshots workflow sets it) lays it out like a real user folder.
+    root = Path(os.environ.get("DRIFTWATCH_DEMO_DIR") or tempfile.mkdtemp(prefix="driftwatch-demo-"))
+    root.mkdir(parents=True, exist_ok=True)
+    repo = fixtures.make_repo(root / "code")
+    cdir = fixtures.make_claude_dir(root, ".claude")
+    chats = fixtures.make_chat_export(root, "Downloads")
     return str(repo), str(cdir), str(chats)
 
 
