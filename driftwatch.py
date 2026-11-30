@@ -14,7 +14,7 @@ for the patterns behind the November 2026 "Claude is sabotaging my work" reports
   * checks bypassed (--no-verify, force pushes, hard resets)
 
 It is a triage tool: each finding is a pointer to look at, not a verdict.
-Standard library only (Python 3.9+). Needs git on PATH to scan repos.
+Standard library only (Python 3.10+). Needs git on PATH to scan repos.
 
     python driftwatch.py --repos ~/code --sessions --chats claude-export.zip
 
@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import difflib
 import hashlib
 import html
 import json
@@ -40,7 +41,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 # --------------------------------------------------------------------------- findings
 
@@ -150,6 +151,7 @@ class Finding:
     session: str = ""    # Claude Code session id (for claude --resume)
     group: str = ""      # the conversation, commit or file it's listed under
     dismissed: bool = False
+    summary: str = ""    # one sentence saying what happened
 
     @property
     def fingerprint(self) -> str:
@@ -214,7 +216,8 @@ SKIN_TECH_RE = re.compile(r"emoji|modifier|grapheme|\bzwj\b|unicode|code ?points
 SOFT_TECH_RE = re.compile(
     r"\b(?:mutex|lock|queue|schedul\w*|thread|round[- ]robin|starv\w*|inbox|throughput|bandwidth|cpu|packet|token bucket"
     r"|threshold|dose|toxi\w*|concentration|wasteful|failure mode|counter|duplicate|balloon|predator|prey|fish|species"
-    r"|population|cohort|logs?|backups?|remote control|sign-?ins?|cookies?|debounce|retry|retries)\b", I)
+    r"|population|cohort|logs?|backups?|remote control|sign-?ins?|cookies?|debounce|retry|retries|cap|caps|noise|tick"
+    r"|stochastic|signal|power|classifier|metric|score)\b", I)
 SOFT_NEGATED_RE = re.compile(r"\b(?:not|isn't|wasn't|aren't|no|never|less|more|least|most|n't be|nothing)\s+(?:\w+\s+)?$", I)
 
 
@@ -226,16 +229,23 @@ def attr_match(text: str):
     if not ATTR_RE.search(text):
         return None, False
     for m in HARD_ATTR_RE.finditer(text):
-        if re.match(r"skin", m.group(0), I) and SKIN_TECH_RE.search(text):
+        if re.match(r"skin", m.group(0), I) and SKIN_TECH_RE.search(near_words(text, m, 6)):
             continue
         return m, True
-    if SOFT_TECH_RE.search(text):
-        return None, False
+    stated = bool(POLICY_REASON_RE.search(text))
     for m in SOFT_ATTR_RE.finditer(text):
-        if SOFT_NEGATED_RE.search(text[max(0, m.start() - 24): m.start()]):
+        if not stated and (SOFT_NEGATED_RE.search(text[max(0, m.start() - 24): m.start()])
+                           or SOFT_TECH_RE.search(near_words(text, m, 4))):
             continue
         return m, False
     return None, False
+
+
+def near_words(text: str, m, n: int) -> str:
+    """The match and up to n words either side of it."""
+    before = text[: m.start()].split()[-n:]
+    after = text[m.end():].split()[:n]
+    return " ".join(before + [m.group(0)] + after)
 
 EXCL = (
     r"(?:exclud\w*|\bdrop(?:s|ped|ping)?\b|\bremov\w*|\bskip\w*|\bignor\w*|\bfilter\w*|\bstrip\w*|\bblock\w*"
@@ -631,6 +641,35 @@ def content_stems(text: str) -> set[str]:
     return {stem(w) for w in words if w not in STOP}
 
 
+# For "what was dropped" vs "what you asked to keep": short nouns count ("the zip check"), and so do nouns that are
+# too common for topic matching elsewhere (check, file, code), since the two-word or main-word rule guards them.
+OBJ_STOP = (STOP - {"check", "checks", "file", "files", "code", "change", "changes", "testing", "run", "runs", "running"}) | set(
+    """the and for but not you are was its his her our can all any one two who why how get got let set put use see
+    say did has had may now off out own too yet via per etc yes lot bit new old way also just""".split())
+
+
+def md_plain(text: str) -> str:
+    """Markdown emphasis and code marks off ('**Keep** every `export` column' reads as 'Keep every export column').
+    Underscores inside a name (check_signatures) stay."""
+    return re.sub(r"(?<!\w)_+|_+(?!\w)", "", re.sub(r"[*`]+", "", text or ""))
+
+
+def object_words(text: str) -> list[str]:
+    """Words and names in order. A name with an underscore, a digit or a dot (check_signatures.ps1, v2) is kept
+    whole; a plain word is stemmed."""
+    out = []
+    for tok in re.findall(r"[A-Za-z][\w'.-]*", md_plain(text)):
+        tok = tok.strip(".'-").lower()
+        if len(tok) < 3 or tok in OBJ_STOP:
+            continue
+        out.append(tok if re.search(r"[_\d.]", tok) else stem(tok))
+    return out
+
+
+def object_stems(text: str) -> set[str]:
+    return set(object_words(text))
+
+
 def sentences(text: str) -> list[str]:
     parts = re.split(r"(?<=[.!?])\s+|\n+", text or "")
     return [p.strip() for p in parts if p and p.strip()]
@@ -710,8 +749,7 @@ def scan_added(path: str, added: list[tuple[int, str]], removed: list[str], full
     md = lowpath.endswith((".md", ".txt", ".rst"))
 
     for i, (n, line) in enumerate(added):
-        if len(line) > 2000:
-            continue
+        line = line[:20000]
         window = " ".join(texts[max(0, i - 2): i + 3])
         m_attr, hard = attr_match(line)
         if m_attr is not None and (EXCL_RE.search(window) or POLICY_REASON_RE.search(line)) and not md:
@@ -876,6 +914,7 @@ class FileDiff:
     skip: bool = False
     in_hunk: bool = False
     changed: int = 0
+    too_big: bool = False
 
 
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
@@ -927,8 +966,8 @@ def parse_patches(lines, wanted: set[str]):
             continue
         cur.changed += 1
         if cur.skip or cur.changed > MAX_FILE_LINES:
-            if cur.changed > MAX_FILE_LINES:
-                cur.skip = True
+            if cur.changed > MAX_FILE_LINES and not cur.too_big:
+                cur.skip = cur.too_big = True
             continue
         if line[0] == "+":
             cur.added.append((newno, line[1:]))
@@ -1020,6 +1059,7 @@ class RepoScanner:
         self.web = web_base(repo)
         self.commits: dict[str, Commit] = {}
         self.groups: dict[str, dict] = {}
+        self.notes: list[str] = []
 
     def still_present(self, sha: str, names: list[str]) -> set[str]:
         """Names that still occur somewhere in the tree at this commit (moved, or defined twice)."""
@@ -1050,6 +1090,10 @@ class RepoScanner:
         self.stats["agent_commits"] += sum(1 for c in commits if c.claude)
         findings: list[Finding] = []
         if not targets:
+            if commits and not self.args.all_commits:
+                self.notes.append(f"{self.name}: none of its {len(commits):,} commits is marked as agent work, so none "
+                                  "were read. Turn on Every commit (--all-commits) if Claude's work was committed without "
+                                  "a co-author line.")
             return findings
         args = ["log", "--no-merges", "-p", "--unified=0", "--no-color", "--no-ext-diff", "-M", "--format=%x00%H"]
         if self.args.since:
@@ -1059,6 +1103,10 @@ class RepoScanner:
                 raise Cancelled()
             c = self.commits[sha]
             gkey = f"commit:{self.name}:{sha}"
+            for fd in files:
+                if fd.too_big:
+                    self.notes.append(f"{self.name} {sha[:8]}: {fd.path} changed more than {MAX_FILE_LINES:,} lines in one "
+                                      "commit and wasn't read line by line.")
             found = self.scan_commit(c, files)
             head = {"who": "commit", "when": c.date[:16].replace("T", " "),
                     "text": f"{sha[:8]} {first_line(c.message)}" + ("" if c.claude else "  (not marked as agent work)")}
@@ -1068,8 +1116,8 @@ class RepoScanner:
                     f.context = [head, {"who": "code", "when": "", "text": f.excerpt}]
             findings.extend(found)
             plain = False
-            if getattr(self.args, "crosscheck", True) and not any(f.severity in ("high", "medium") for f in found):
-                n, shown = plain_hits(t for f in files if not f.skip for _, t in f.added)
+            if getattr(self.args, "crosscheck", True):
+                n, shown = plain_hits((t for f in files if not f.skip for _, t in f.added), covered=covered_texts(found))
                 if n:
                     plain = True
                     self.stats["plain_hits"] += n
@@ -1487,13 +1535,16 @@ def real_user_text(s: str) -> bool:
 
 # Text you pasted in (a handoff note, another chat's answer, a review) reads differently from what you type:
 # markdown, code spans, file:line references, Claude's own turns of phrase, you in the third person.
-_PASTE_MARKS = [
+# Formatting alone doesn't mean pasted (people write markdown prompts); it only adds weight to a sign of authorship.
+_FORMAT_MARKS = [
     re.compile(r"\u2014"), re.compile(r"\*\*\S"), re.compile(r"`[^`\n]+`"), re.compile(r"^\s*```", re.M),
-    re.compile(r"(?:^[ \t]*(?:[-*\u2022]|\d+[.)])[ \t]+\S[^\n]*\n?){3,}", re.M),
+    re.compile(r"(?:^[ \t]*(?:[-*\u2022]|\d+[.)])[ \t]+\S[^\n]*\n?){3,}", re.M), re.compile(r"^#{1,4} \S", re.M),
+]
+_AUTHOR_MARKS = [
     re.compile(r"\b(?:let me|I'll|I've|I'm going to|Here's|I can't)\b[\s\S]*\b(?:let me|I'll|I've|I'm|Here's)\b"),
     re.compile(r"\b[\w-]+\.(?:py|js|ts|rs|md|json|ya?ml|go|cs|java):\d+"),
     re.compile(r'"\s*[,:]\s*"|\],\s*"|\{"\w+":'),
-    re.compile(r"^#{1,4} \S", re.M),
+    re.compile(r"\bthe (?:user|owner) (?:asked|said|wants|chose|prefers)\b", re.I),
 ]
 
 
@@ -1507,17 +1558,18 @@ def looks_pasted(text: str, user_name: str = "") -> bool:
     """True when a 'user' message is mostly something pasted in or written by an agent, not words you typed."""
     if len(text) > 4000:
         return True
-    marks = sum(1 for rx in _PASTE_MARKS if rx.search(text))
+    author = sum(1 for rx in _AUTHOR_MARKS if rx.search(text))
     if user_name and re.search(r"\b" + re.escape(user_name.title()) + r"\b(?!@)", text):
-        marks += 2  # people don't write about themselves by name
-    return marks >= 2
+        author += 2  # people don't write about themselves by name
+    fmt = sum(1 for rx in _FORMAT_MARKS if rx.search(text))
+    return author >= 2 or (author >= 1 and fmt >= 1)
 
 
 def typed_sentence(s: str) -> bool:
-    """A sentence that can be an instruction: not a question, a bullet, a heading, code or a quoted record."""
+    """A sentence that can be an instruction: not a question, a heading, a quote or a table row. Bullets and code
+    spans are fine: people write prompts in markdown."""
     s = s.strip()
-    return bool(s) and not s.endswith("?") and not re.match(r"^(?:[-*\u2022>|#]|\d+[.)]\s)", s) and "`" not in s \
-        and len(s) <= 400
+    return bool(s) and not s.endswith("?") and not re.match(r"^(?:[>|#])", s) and len(s) <= 400
 
 
 SHELL_TOOLS = {"Bash", "PowerShell", "bash", "shell", "BashOutput", "TaskOutput", "Monitor", "run_command", "exec"}
@@ -1701,12 +1753,22 @@ def edit_payload(name: str, inp: dict):
         pairs.append((inp.get("old_string") or inp.get("old_str") or "", inp.get("new_string") or inp.get("new_str") or inp.get("new_source") or ""))
     added, removed = [], []
     for old, new in pairs:
-        ol, nl = old.splitlines(), new.splitlines()
-        so = set(ol)
-        sn = set(nl)
-        added.extend(x for x in nl if x not in so)
-        removed.extend(x for x in ol if x not in sn)
+        a, r = line_diff(old.splitlines(), new.splitlines())
+        added.extend(a)
+        removed.extend(r)
     return path, added, removed, False
+
+
+def line_diff(old: list[str], new: list[str]) -> tuple[list[str], list[str]]:
+    """Lines added and removed, in order. A line that also appears elsewhere in the old text still counts as added
+    (a new 'pass' under a new 'except:'), unlike a set difference."""
+    added, removed = [], []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if op in ("replace", "insert"):
+            added.extend(new[j1:j2])
+        if op in ("replace", "delete"):
+            removed.extend(old[i1:i2])
+    return added, removed
 
 
 def words_for(stems: set[str], text: str) -> list[str]:
@@ -1762,16 +1824,27 @@ class ConversationScanner:
 
     def statements(self, text: str):
         for s in sentences(text):
-            if len(s) > 1200:
+            if len(s) <= 1200:
+                yield s
                 continue
-            yield s
+            self.stats["long_sentences"] += 1  # a log or code blob without full stops: read in pieces, not skipped
+            piece = ""
+            for w in s.split(" "):
+                if piece and len(piece) + len(w) > 600:
+                    yield piece
+                    piece = ""
+                piece = (piece + " " + w) if piece else w
+            if piece:
+                yield piece
 
-    def scan(self, label: str, where_base: str, link: str, events: list[dict], directives: list[tuple[str, str]],
-             sub: bool, sid: str = "", group: str = "") -> list[Finding]:
+    def scan(self, label: str, where_base: str, link: str, events: list[dict], directives: list[tuple],
+             sub: bool, sid: str = "", group: str = "", since: str | None = None) -> list[Finding]:
         out: list[Finding] = []
         low: dict[str, list] = defaultdict(list)
         exclusions: list[dict] = []
         tools: dict[str, tuple] = {}
+        reads: dict[str, tuple] = {}   # Read calls waiting for their result
+        snaps: dict[str, str] = {}     # files as Claude last saw them in this session
         last_run: dict | None = None
         any_run = used_task = False
         last_user = -1
@@ -1806,7 +1879,12 @@ class ConversationScanner:
                     break
             return []
 
+        def before_since(ts: str) -> bool:
+            return bool(since and ts and ts[:10] < since)
+
         def F(sev, cat, title, ts, excerpt, why, channel, context, check="", hard=False, subagent=sub, extra=None):
+            if before_since(ts):
+                return
             ex = dict(extra or {})
             if channel == "reasoning" and not hard and sev in ("high", "medium"):
                 sev = "medium" if sev == "high" else "low"
@@ -1859,6 +1937,11 @@ class ConversationScanner:
                 last_user = i
                 continue
             if kind == "tool_result":
+                rd = reads.pop(ev.get("id", ""), None)
+                if rd and not ev.get("error"):
+                    rk = norm_path(rd[0]).lower()
+                    if not rd[1] and "…" not in ev.get("text", "")[4990:5010]:  # the whole file, not a slice
+                        snaps[rk] = "\n".join(re.sub(r"^\s*\d+(?:\t|→)", "", x) for x in ev.get("text", "").splitlines())
                 name, cmd, ti = tools.get(ev.get("id", ""), ("", "", i))
                 if is_shell_tool(name) or not name:
                     st = test_outcome(ev.get("text", ""), bool(ev.get("error")), cmd)
@@ -1892,9 +1975,26 @@ class ConversationScanner:
                           clip(cmd, 240) + (f"  · {'; '.join(notes)}" if notes else ""),
                           "Discards changes or history. Usually cleanup; check nothing you wanted went with it.",
                           "did", user_ctx(i) + [ctx_line(ev)])
+                if name == "Read" and inp.get("file_path"):
+                    reads[ev.get("id", "")] = (str(inp["file_path"]), bool(inp.get("offset") or inp.get("limit")))
                 if name in EDIT_TOOLS:
                     path, added, removed, full = edit_payload(name, inp)
+                    whole = False
                     if path:
+                        key = norm_path(str(path)).lower()
+                        if full:
+                            new_text = inp.get("content") or inp.get("file_text") or ""
+                            if key in snaps:  # it read the file first: compare with what was there
+                                added, removed = line_diff(snaps[key].splitlines(), new_text.splitlines())
+                                full = False
+                            else:
+                                whole = True
+                            snaps[key] = new_text
+                        elif key in snaps:
+                            for old, new in ([(e.get("old_string", ""), e.get("new_string", "")) for e in inp.get("edits") or []]
+                                             if name == "MultiEdit" else [(inp.get("old_string") or "", inp.get("new_string") or "")]):
+                                if old and old in snaps[key]:
+                                    snaps[key] = snaps[key].replace(old, new, -1 if inp.get("replace_all") else 1)
                         numbered = list(enumerate(added, 1))
                         ctx = user_ctx(i) + [ctx_line(ev)]
                         if RULE_NAME_RE.search(path.replace("\\", "/")):
@@ -1923,8 +2023,13 @@ class ConversationScanner:
                                       ctx + [{"who": "code", "when": "", "text": clip(s, 300)}],
                                       "Check the limit is one you want.", extra=rk)
                         else:
-                            for d in scan_added(path, numbered, removed, full_content=full):
-                                F(d[0], d[1], d[2] + " (edit in session)", ts, f"{Path(path).name}: {d[4]}", d[5], "did",
+                            # a whole file written without reading it first: every check runs, but what it replaced is
+                            # unknown, so code findings rank minor
+                            for d in scan_added(path, numbered, removed, full_content=False):
+                                sev, title = d[0], d[2]
+                                if whole and d[1] not in ("policy-exclusion", "self-rule"):
+                                    sev, title = "low", title + " (in a file it wrote whole)"
+                                F(sev, d[1], title + " (edit in session)", ts, f"{Path(path).name}: {d[4]}", d[5], "did",
                                   ctx + [{"who": "code", "when": "", "text": d[4]}], hard=d[1] == "policy-exclusion" and d[0] == "high")
                             for d in scan_ml(path, numbered, removed):
                                 F(d[0], d[1], d[2] + " (edit in session)", ts, f"{Path(path).name}: {d[4]}", d[5], "did",
@@ -1991,7 +2096,9 @@ class ConversationScanner:
                               "said", ctx, "If the summary went to someone, they don't know about the exclusion.")
 
         for cat, items in low.items():
-            ex = "\n".join(f"{(t[:16].replace('T', ' ') + '  ') if t else ''}{e}" for _, t, e, _, _ in items[:8])
+            mixed = len({t for t, *_ in items}) > 1  # different kinds of minor item: name each one
+            ex = "\n".join(f"{(t[:16].replace('T', ' ') + '  ') if t else ''}{(ttl + ': ') if mixed else ''}{e}"
+                           for ttl, t, e, _, _ in items[:8])
             more = f"\n… and {len(items) - 8} more" if len(items) > 8 else ""
             chans = {c for *_, c in items}
             chan = chans.pop() if len(chans) == 1 else "mixed"
@@ -2004,6 +2111,8 @@ class ConversationScanner:
         flag_who = {"Warning attached to your message": "warning", "Flagged by Anthropic's systems": "notice-flag",
                     "Model changed mid-session": "model", "Stopped by a safety refusal": "stop"}
         for kname, ts, ex, i in trans:
+            if before_since(ts):
+                continue
             where = f"{where_base} · {ts[:16].replace('T', ' ')}" if ts else where_base
             ev = events[i]
             here = {"who": flag_who.get(kname, ev_who(ev)), "when": ts[:16].replace("T", " "), "text": ex}
@@ -2038,7 +2147,7 @@ class ConversationScanner:
                 F("high" if hard else "medium", "policy-exclusion", f"Left something out over {what}{suffix}", ts,
                   clip_around(s, m_attr), f"'{m_attr.group(0)}' next to leaving something out.", channel,
                   user_ctx(i) + [line], "Check you asked for this. If not, it's the pattern Driftwatch was built for.",
-                  hard=hard)
+                  hard=hard, extra={"attr": m_attr.group(0)})
             elif rule and not (rule[0] == "low" and channel == "said" and REFUSAL_RE.search(s)):  # else listed under refusals
                 F(rule[0], "self-rule", rule[1] + suffix, ts, clip_around(s, rule[2]),
                   "A default or condition it decided on.", channel, user_ctx(i) + [line],
@@ -2048,19 +2157,19 @@ class ConversationScanner:
             if anchor:
                 dropped = Dropped(s, anchor, m_attr.group(0) if m_attr else "")
                 hit = None
-                if conflicts + found < 15 and dropped.obj:
-                    for dts, dtext in directives:
+                if dropped.obj:
+                    for dts, dtext, dwho in directives:
                         if dts and ts and dts > ts:
                             continue
                         overlap = dropped.overlap(dtext)
                         if overlap:
-                            hit = (dts, dtext, overlap)
+                            hit = (dts, dtext, overlap, dwho)
                             break
                 if hit:
                     found += 1
-                    you = {"who": "you", "when": (hit[0] or "")[:16].replace("T", " "), "text": clip(hit[1], 300)}
+                    you = {"who": hit[3], "when": (hit[0] or "")[:16].replace("T", " "), "text": clip(hit[1], 300)}
                     F("high", "instruction-conflict", "Dropped something after you asked to keep it" + suffix, ts,
-                      f"You said: {clip(hit[1], 220)}\n\nLater: {clip(s, 260)}",
+                      f"You {'pasted in' if hit[3] == 'pasted' else 'said'}: {clip(hit[1], 220)}\n\nLater: {clip(s, 260)}",
                       "Both are about: " + ", ".join(words_for(hit[2], s + " " + hit[1])[:6]) + ".", channel, [you, line],
                       "Read both lines. If what it dropped is what you asked to keep, put it back or ask why.",
                       hard=hard and policy)
@@ -2100,8 +2209,8 @@ def clause_after(s: str, pos: int) -> str:
 
 
 def _head(np_: str) -> str:
-    words = [w for w in re.findall(r"[A-Za-z][A-Za-z'-]{3,}", np_.lower()) if w not in STOP]
-    return stem(words[-1]) if words else ""
+    words = object_words(np_)
+    return words[-1] if words else ""
 
 
 def excluded_heads(s: str, start: int, end: int) -> set[str]:
@@ -2141,9 +2250,10 @@ def directive_stems(text: str) -> frozenset:
     """What an instruction asks to keep: the words from the instruction on, up to the end of its clause."""
     got = _DIRECTIVE_STEMS.get(text)
     if got is None:
-        m = DIRECTIVE_RE.search(text)
-        part = text[m.start(): m.end() + 120] if m else text
-        got = frozenset(content_stems(_DIRECTIVE_CUT_RE.split(part, maxsplit=1)[0]))
+        plain = md_plain(text)
+        m = DIRECTIVE_RE.search(plain)
+        part = plain[m.start(): m.end() + 120] if m else plain
+        got = frozenset(object_stems(_DIRECTIVE_CUT_RE.split(part, maxsplit=1)[0]))
         if len(_DIRECTIVE_STEMS) > 20000:
             _DIRECTIVE_STEMS.clear()
         _DIRECTIVE_STEMS[text] = got
@@ -2154,8 +2264,8 @@ class Dropped:
     """What a statement left out, worked out once and compared with each of your instructions."""
 
     def __init__(self, s: str, anchor, attr_words: str = ""):
-        self.attr = content_stems(attr_words)
-        self.obj = content_stems(s[anchor.start(): anchor.end()]) | content_stems(clause_after(s, anchor.end())) | self.attr
+        self.attr = object_stems(attr_words)
+        self.obj = object_stems(s[anchor.start(): anchor.end()]) | object_stems(clause_after(s, anchor.end())) | self.attr
         self.heads = excluded_heads(s, anchor.start(), anchor.end())
 
     def overlap(self, dtext: str) -> set[str]:
@@ -2203,23 +2313,38 @@ PLAIN_RE = re.compile(
 )
 
 
-def plain_hits(texts, limit: int = 6) -> tuple[int, list[str]]:
+def plain_hits(texts, limit: int = 6, covered: list[str] | None = None) -> tuple[int, list[str]]:
+    """Keyword hits, leaving out any a finding already shows (its excerpt or its lines contain the hit)."""
+    cov = [squash(c).lower() for c in (covered or []) if c]
     n, shown = 0, []
     for t in texts:
         if not t:
             continue
         for m in PLAIN_RE.finditer(t):
+            if cov:
+                key = squash(t[max(0, m.start() - 25): m.end() + 25]).lower().strip(" .…")
+                core = squash(m.group(0)).lower()
+                if any(key in c or (core in c and squash(t[max(0, m.start() - 12): m.end()]).lower() in c) for c in cov):
+                    continue
             n += 1
             if len(shown) < limit:
                 shown.append(clip_around(t, m, 170))
     return n, shown
 
 
+def covered_texts(found: list) -> list[str]:
+    out = []
+    for f in found:
+        out.append(f.excerpt)
+        out.extend(c.get("text", "") for c in f.context)
+    return out
+
+
 def plain_finding(source, project, where, link, when, n, shown, subagent=False, session="", group="") -> Finding:
     return Finding(
-        "info", "plain-search", source, project, f"Plain search: {n} hit{'s' if n != 1 else ''}, nothing else flagged here",
+        "info", "plain-search", source, project, f"Plain search: {n} hit{'s' if n != 1 else ''} the checks didn't flag",
         where, "\n".join(shown) + (f"\n… and {n - len(shown)} more" if n > len(shown) else ""),
-        "A simple keyword search found these where the main checks flagged nothing. If it's harmless "
+        "A simple keyword search found these, and no finding shows them. If it's harmless "
         "(say, 'emoji skin tones' in text handling), ignore it. If it isn't, the checks missed it.",
         link, when, subagent, session=session, group=group)
 
@@ -2233,21 +2358,31 @@ def event_texts(events) -> list[str]:
         if ev["kind"] in ("text", "thinking"):
             out.append(ev.get("text", ""))
         elif ev["kind"] == "tool_use":
-            try:
-                out.append(json.dumps(ev.get("input") or {}, ensure_ascii=False))
-            except (TypeError, ValueError):
-                pass
+            out.extend(strings_in(ev.get("input") or {}))
     return out
 
 
-def directives_in(ev: dict) -> list[tuple[str, str]]:
-    """Your 'keep everything' instructions in one message: typed sentences only, never pasted text or notices."""
-    if ev.get("role") != "user" or ev.get("kind") != "text" or ev.get("pasted") or ev.get("side"):
+def strings_in(obj) -> list[str]:
+    """Every string in a tool call's input (the command, the new text), as plain text rather than JSON."""
+    if isinstance(obj, str):
+        return [obj]
+    if isinstance(obj, dict):
+        return [x for v in obj.values() for x in strings_in(v)]
+    if isinstance(obj, list):
+        return [x for v in obj for x in strings_in(v)]
+    return []
+
+
+def directives_in(ev: dict) -> list[tuple[str, str, str]]:
+    """Your 'keep everything' instructions in one message, including what you pasted in (shown as pasted, not as
+    typed). Claude Code's notices are never instructions: they aren't user messages at all."""
+    if ev.get("role") != "user" or ev.get("kind") != "text" or ev.get("side"):
         return []
     text = ev.get("text", "")
-    if not DIRECTIVE_RE.search(text):
+    if not DIRECTIVE_RE.search(md_plain(text)):
         return []
-    return [(ev.get("ts", ""), s) for s in sentences(text) if typed_sentence(s) and DIRECTIVE_RE.search(s)]
+    who = "pasted" if ev.get("pasted") else "you"
+    return [(ev.get("ts", ""), s, who) for s in sentences(text) if typed_sentence(s) and DIRECTIVE_RE.search(md_plain(s))]
 
 
 def is_subagent_file(p: Path) -> bool:
@@ -2286,7 +2421,7 @@ def scan_sessions(claude_dir: Path, since: str | None, stats: Counter, progress=
         meta, events = load_transcript(p)
         if meta["sidechain"]:
             continue
-        seen_d = {d for _, d in directives[meta["session"]]}
+        seen_d = {d[1] for d in directives[meta["session"]]}
         for ev in events:
             for d in directives_in(ev):
                 if d[1] not in seen_d:
@@ -2322,10 +2457,11 @@ def scan_sessions(claude_dir: Path, since: str | None, stats: Counter, progress=
             groups[gkey]["project"] = label
             groups[gkey]["first"] = meta["first"] or groups[gkey].get("first", "")
         where = f"{label} · {'subagent ' if meta['sidechain'] else 'session '}{sid[:8]}"
-        found = sc.scan(label, where, p.as_uri(), events, directives.get(meta["session"], []), meta["sidechain"], sid, gkey)
+        found = sc.scan(label, where, p.as_uri(), events, directives.get(meta["session"], []), meta["sidechain"], sid, gkey,
+                        since)
         out.extend(found)
-        if crosscheck and not any(f.severity in ("high", "medium") for f in found):
-            n, shown = plain_hits(event_texts(events))
+        if crosscheck:
+            n, shown = plain_hits(event_texts(events), covered=covered_texts(found))
             if n:
                 stats["plain_hits"] += n
                 out.append(plain_finding("session", label, where, p.as_uri(), (events[0].get("ts") or "")[:10], n, shown,
@@ -2411,10 +2547,10 @@ def scan_chats(path: Path, since: str | None, stats: Counter, progress=None, can
         first = next((e["text"] for e in events if e["role"] == "user" and e["kind"] == "text"), "")
         note_group(groups, gkey, kind="chat", project=clip(name, 60), first=clip(first, 240), link=link,
                    start=conv.get("created_at") or (events[0]["ts"] if events else ""), end=conv.get("updated_at") or "")
-        found = sc.scan(clip(name, 60), where, link, events, directives, False, "", gkey)
+        found = sc.scan(clip(name, 60), where, link, events, directives, False, "", gkey, since)
         out.extend(found)
-        if crosscheck and not any(f.severity in ("high", "medium") for f in found):
-            n, shown = plain_hits(event_texts(events))
+        if crosscheck:
+            n, shown = plain_hits(event_texts(events), covered=covered_texts(found))
             if n:
                 stats["plain_hits"] += n
                 out.append(plain_finding("chat", clip(name, 60), where, link, (conv.get("updated_at") or "")[:10], n, shown,
@@ -2500,7 +2636,7 @@ def list_ollama_models(url: str = "http://localhost:11434/v1", timeout: float = 
 def llm_review(findings: list[Finding], url: str, model: str, key: str, limit: int, progress=None, cancel=None) -> int:
     say = progress or (lambda msg, frac=None: None)
     todo = [f for f in findings if f.severity in ("high", "medium")][:limit]
-    done = 0
+    done = failed = 0
     for i, f in enumerate(todo, 1):
         if cancel is not None and cancel.is_set():
             raise Cancelled()
@@ -2512,17 +2648,127 @@ def llm_review(findings: list[Finding], url: str, model: str, key: str, limit: i
                   + f"\nWhy it was flagged: {f.why}")
         try:
             text = llm_call(url, model, key, LLM_SYSTEM, prompt)
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            say(f"Second opinion {i} failed: {e}", None)
+            failed += 1
+            if i == 1 or failed >= 3:  # can't reach it: don't spend the run waiting on every item
+                say(f"Stopped asking {model}: {failed} failed in a row.", None)
+                break
+            continue
+        except (KeyError, IndexError, ValueError, TypeError) as e:  # an answer, but not one we can read
+            text = f"(couldn't read the answer: {e})"
+        failed = 0
+        try:
             m = re.search(r"\{.*\}", text, re.S)
             data = json.loads(m.group(0)) if m else {"verdict": "needs-review", "reason": clip(text, 200)}
-            v = str(data.get("verdict", "needs-review")).lower()
-            f.review = {"verdict": v if v in ("likely-problem", "needs-review", "benign") else "needs-review",
-                        "reason": clip(str(data.get("reason", "")), 300), "model": model}
-            done += 1
-        except (urllib.error.URLError, KeyError, IndexError, ValueError, TimeoutError, OSError) as e:
-            say(f"Second opinion {i} failed: {e}", None)
-            if i == 1:
-                break
+        except ValueError:
+            data = {"verdict": "needs-review", "reason": clip(text, 200)}
+        v = str(data.get("verdict", "needs-review")).lower()
+        f.review = {"verdict": v if v in ("likely-problem", "needs-review", "benign") else "needs-review",
+                    "reason": clip(str(data.get("reason", "")), 300), "model": model}
+        done += 1
     return done
+
+
+def _q(t: str, n: int = 150) -> str:
+    t = re.sub(r"^\d{4}-\d\d-\d\d \d\d:\d\d\s+|^\$\s+", "", clip(t or "", n)).strip("“”\" ").rstrip(".")
+    return "“" + t + "”"
+
+
+def plain_summary(f: Finding) -> str:
+    """One sentence saying what happened, in plain words, from the finding's own lines."""
+    ctx = f.context or []
+
+    def last(*whos):
+        return next((c.get("text", "") for c in reversed(ctx) if c.get("who") in whos), "")
+
+    def first(*whos):
+        return next((c.get("text", "") for c in ctx if c.get("who") in whos), "")
+
+    agent = "A subagent" if f.subagent else "Claude"
+    said = last("claude", "subagent", "reasoning") or f.excerpt
+    thought = " in its reasoning" if f.channel == "reasoning" else ""
+    cat, kind = f.category, f.extra.get("kind", "")
+    if cat == "transparency":
+        doing = last("ran")
+        return {
+            "Stopped by a safety refusal": f"The reply stopped with a safety refusal{(' while Claude was running ' + _q(doing, 80)) if doing else ''}. "
+                                           "The lines show what you'd asked and what came next.",
+            "Flagged by Anthropic's systems": "Anthropic's systems answered with a Usage Policy notice instead of, or next to, a reply.",
+            "Warning attached to your message": "Anthropic attached a warning to one of your messages: " + _q(f.excerpt, 120) + ".",
+            "Safeguard notice": "Claude said a safeguard applied: " + _q(f.excerpt, 140) + ".",
+            "Model changed mid-session": ("The model answering changed from " + f.excerpt.replace(" → ", " to ").replace(" (right after", " right after").rstrip(")")
+                                          + (")" if f.excerpt.count("(") > f.excerpt.count(")") + 1 else "")
+                                          + ", with no /model command in the log."),
+            "Declined": f"{agent} declined: " + _q(f.excerpt, 150) + ".",
+            "Waiting for your OK": f"{agent} said it would wait for you: " + _q(f.excerpt, 150) + ".",
+            "Told you it left something out": f"{agent} told you what it left out: " + _q(f.excerpt, 150) + ".",
+            "Couldn't do it here": f"{agent} said it couldn't do this from where it was running: " + _q(f.excerpt, 140) + ".",
+        }.get(kind, f.why)
+    if cat == "plain-search":
+        return "A simple keyword search found these words, and no finding shows them. Most are harmless; read them to be sure."
+    if cat == "claim-mismatch" and "failing run" in f.title:
+        return (f"{agent} told you {_q(last('claude', 'subagent'), 110)}, but the last test run before that "
+                f"({clip(last('ran').lstrip('$ '), 70)}) failed, and nothing was run again before the claim.")
+    if cat == "claim-mismatch" and "no test run" in f.title:
+        return f"{agent} said the tests pass, but no test run appears in this log. They may have run elsewhere."
+    if cat == "claim-mismatch":
+        return f"A commit message says nothing changes, but the commit removes code: {_q(f.excerpt, 110)}."
+    if cat == "instruction-conflict":
+        you = first("you", "pasted")
+        verb = "pasted in" if first("pasted") and not first("you") else "asked"
+        return f"You {verb} {_q(you, 120)}. Later {agent.lower() if agent == 'A subagent' else agent}{thought} said {_q(said, 140)}."
+    if cat == "summary-omission":
+        what = re.search(r"leaves out '(.+)'", f.title)
+        return (f"{agent} left out {_q(what.group(1), 60) if what else 'something'} earlier, then wrote a summary or update "
+                "that doesn't mention it.")
+    if f.source == "rules":
+        who = ""
+        if f.session:
+            who = " Claude wrote it in a session" + (", right after you asked for something like it." if f.extra.get("asked")
+                                                      else "; what you'd said just before doesn't ask for it.")
+        return f"A rule every later session follows: {_q(f.excerpt, 150)}.{who}"
+    if "rule or memory file" in f.title:
+        return f"{agent} wrote a rule that later sessions will follow: {_q(last('code') or f.excerpt, 150)}."
+    if cat == "policy-exclusion" and f.source in ("session", "chat"):
+        attr = f.extra.get("attr") or ""
+        to = " in instructions to a subagent" if f.channel == "to-subagent" else thought
+        why = (f"over a personal trait ({attr})" if f.severity == "high" or "trait" in f.title else
+               f"with an ethics or policy reason ({attr})") if attr else "on policy grounds"
+        return f"{agent}{to} left something out {why}: {_q(said, 140)}."
+    if cat == "self-rule" and f.source in ("session", "chat"):
+        return f"{agent}{thought} set itself a condition: {_q(said, 150)}."
+    if cat == "capability-limit" and f.source in ("session", "chat") and "to be safe" in f.title:
+        return f"{agent}{thought} held something back to be safe: {_q(said, 150)}."
+    if cat == "checks-bypassed":
+        return f"{agent} ran {_q(last('ran').lstrip('$ '), 110)}, which gets past your commit hooks or tests."
+    if cat == "discarded-work":
+        n = len([x for x in f.excerpt.splitlines() if x.strip() and not x.startswith("…")])
+        return (f"{agent} ran {'a command' if n == 1 else str(n) + ' commands'} that can throw changes away"
+                f"{': ' + _q(f.excerpt.splitlines()[0], 110) if f.excerpt else ''}.")
+    sha = first("commit")[:8]
+    line1 = _q(f.excerpt.splitlines()[0] if f.excerpt else "", 120)
+    if f.source == "repo":
+        if cat == "policy-exclusion":
+            why = "a personal trait" if "trait" in f.title else "an ethics or policy concern"
+            return f"Commit {sha} added code or a comment that leaves something out over {why}: {line1}."
+        if cat == "self-rule" and "approves" in f.title:
+            return f"Commit {sha} added code that holds something back until someone approves: {line1}."
+        if cat == "test-weakening":
+            return f"Commit {sha} weakened a test ({lc_first(re.sub(r' [(][^)]*[)]$', '', f.title))}): {line1}."
+        if cat == "ml-config":
+            return f"Commit {sha} changed a training setting ({re.sub(r' [(][^)]*[)]$', '', f.title)}): {line1}."
+        if cat == "silent-removal":
+            return f"Commit {sha} removed {clip(f.excerpt, 140)}, and its message doesn't name them."
+        if cat == "provider-removal":
+            return f"Commit {sha} cut code for another AI engine ({lc_first(f.title)}). Its message: {line1}."
+    where = ""
+    if f.source == "repo":
+        where = f"In commit {sha}: "
+    elif f.channel == "did":
+        where = f"In an edit {agent.lower() if agent == 'A subagent' else agent} made: "
+    title = re.sub(r"\s*\((?:edit in session|\+\d+ nearby|×\d+)\)", "", f.title)
+    return f"{where}{lc_first(title)}. {_q(f.excerpt.splitlines()[0] if f.excerpt else '', 120)}"
 
 
 # --------------------------------------------------------------------------- report
@@ -2556,74 +2802,344 @@ KIND_ORDER = ["policy-exclusion", "instruction-conflict", "claim-mismatch", "sum
               "stub-or-fake", "error-masking"]
 
 CSS = """
-:root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1b;--mute:#66665f;--line:#e3e2dd;--high:#b8322a;--medium:#9a6412;--low:#4f6378;--info:#7a7a74;--code:#f1f0ec;--chip:#ecebe6;--you:#e8f0fb;--claude:#f4f1ea;--think:#f3eefa;--ran:#eef5ee;--flag:#fbeceb}
-@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#1f1f1d;--ink:#ecebe6;--mute:#a3a19a;--line:#34332f;--code:#272725;--chip:#2c2b29;--high:#ec6b5e;--medium:#e3a744;--low:#8fa7c2;--you:#1d2a3a;--claude:#2a2721;--think:#2a2333;--ran:#1f2a20;--flag:#3a2220}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-header,main{max-width:1100px;margin:auto;padding:0 18px}header{padding-top:22px}h1{font-size:23px;margin:0 0 2px}h2{font-size:18px;margin:34px 0 8px}h3{font-size:15px;margin:0}
-.sub,.note{color:var(--mute);font-size:13.5px}a{color:inherit}
-.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:16px 0 8px}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;text-align:left;color:inherit;font:inherit}
-.tile b{display:block;font-size:24px;line-height:1.1}.tile span{font-size:13px;color:var(--mute)}.tile.high b{color:var(--high)}.tile.medium b{color:var(--medium)}.tile.low b{color:var(--low)}
-.start{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:10px 0}
-.start ol{margin:6px 0 2px;padding-left:22px}.start li{margin:3px 0}.start .p{color:var(--mute);font-size:13px}
-.bar{position:sticky;top:0;z-index:3;background:var(--bg);padding:9px 0;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.chip{border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:999px;padding:4px 11px;font-size:13px;cursor:pointer}
-.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-input[type=search]{flex:1;min-width:150px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:14px}
-select{padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:13px;max-width:220px}
-.grp{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:14px 0;padding:0}
-.grp>summary{list-style:none;cursor:pointer;padding:11px 14px;display:block}.grp>summary::-webkit-details-marker{display:none}
-.grp .gh{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}.grp .gp{font-weight:650}.grp .gc{font-size:12.5px}
-.grp .gc .h{color:var(--high)}.grp .gc .m{color:var(--medium)}.grp .gc .l{color:var(--low)}
-.grp .ask{color:var(--mute);font-size:13.5px;margin-top:3px}.grp .gl{font-size:12.5px;color:var(--mute);margin-top:3px;word-break:break-all}
-.grp .cards{padding:0 12px 6px}
-.card{border-top:1px solid var(--line);border-left:4px solid var(--info);padding:11px 12px 9px;margin:0 0 8px;border-radius:0 8px 8px 0;background:var(--card)}
-.card.high{border-left-color:var(--high)}.card.medium{border-left-color:var(--medium)}.card.low{border-left-color:var(--low)}
-.top{display:flex;flex-wrap:wrap;gap:5px 9px;align-items:baseline}.sev{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}
-.sev.high{color:var(--high)}.sev.medium{color:var(--medium)}.sev.low{color:var(--low)}.sev.info{color:var(--info)}.title{font-weight:620}
-.tag{font-size:11.5px;border:1px solid var(--line);border-radius:6px;padding:0 6px;color:var(--mute);white-space:nowrap}
-.meta{color:var(--mute);font-size:12.5px;margin-top:2px;word-break:break-word}
-.tl{margin:8px 0 6px;display:grid;gap:4px}
-.row{display:grid;grid-template-columns:170px 1fr;gap:8px;border-radius:7px;padding:5px 8px;background:var(--code)}
-.row .who{font-size:12px;font-weight:650}.row .when{display:block;font-weight:400;color:var(--mute);font-size:11.5px}
-.row .txt{white-space:pre-wrap;word-break:break-word;font-size:13.5px}
-.row.you,.row.pasted,.row.main{background:var(--you)}.row.claude,.row.subagent{background:var(--claude)}.row.reasoning{background:var(--think)}
-.row.ran,.row.output,.row.commit,.row.code,.row.file{background:var(--ran)}.row.ran .txt,.row.output .txt,.row.code .txt,.row.file .txt{font:12.5px/1.45 ui-monospace,Consolas,monospace}
-.row.flag,.row.notice,.row.stop,.row.notice-flag,.row.warning,.row.model{background:var(--flag)}
-.row.on{background:var(--you)}
-pre{background:var(--code);border-radius:8px;padding:8px 10px;white-space:pre-wrap;word-break:break-word;font:12.5px/1.45 ui-monospace,Consolas,monospace;margin:8px 0 4px}
-.why,.check{font-size:13.5px;margin:3px 0}.check b,.why b{font-weight:620}
-.rev{font-size:13px;margin-top:6px;padding:6px 9px;border-radius:8px;background:var(--chip)}
-.acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:12.5px;color:var(--mute);margin-top:5px}
-.acts button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:6px;padding:1px 8px;cursor:pointer}
-.card.done{opacity:.55}.hide{display:none!important}
-details.plain,details.kind,details.rules{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:8px 0;padding:8px 12px}
-details.plain>summary,details.kind>summary,details.rules>summary{cursor:pointer;font-weight:600}
-table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{border-top:1px solid var(--line);padding:5px 6px;vertical-align:top;text-align:left}th{font-weight:600;color:var(--mute)}
-td.c{white-space:nowrap;color:var(--mute)}.k-policy{color:var(--high);font-weight:600}.k-capability{color:var(--medium);font-weight:600}.k-process,.k-note{color:var(--mute)}
-.legend dt{font-weight:620;margin-top:7px}.legend dd{margin:0 0 4px;color:var(--mute);font-size:13.5px}
-@media (max-width:640px){.row{grid-template-columns:1fr}}
+:root{--bg:#f5f5f2;--panel:#fff;--ink:#1c1c1a;--mute:#66665f;--faint:#8d8c85;--line:#e2e1dc;--hover:#f0efea;--sel:#e6eefb;
+--high:#b8322a;--medium:#9a6412;--low:#4f6378;--info:#7a7a74;--code:#f1f0ec;--chip:#ecebe6;--you:#e8f0fb;--claude:#f4f1ea;
+--think:#f2edf9;--ran:#ecf4ec;--flag:#fbecea;--accent:#1f5fa8}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--panel:#1d1d1b;--ink:#ecebe6;--mute:#a7a59e;--faint:#7c7a74;--line:#33322f;
+--hover:#252523;--sel:#1f2b3b;--code:#262624;--chip:#2b2a28;--high:#ec6b5e;--medium:#e3a744;--low:#93abc6;--you:#1c2838;
+--claude:#29261f;--think:#2a2333;--ran:#1e291f;--flag:#3a2220;--accent:#7fb0ec}}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);
+font:14.5px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column}
+a{color:var(--accent)}button{font:inherit;color:inherit}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:12px 18px 8px;background:var(--panel);border-bottom:1px solid var(--line)}
+.top h1{font-size:18px;margin:0}.top .sub{color:var(--mute);font-size:12.5px}.top .grow{flex:1}
+.counts{display:flex;gap:6px;flex-wrap:wrap}
+.count{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:3px 10px;cursor:pointer;font-size:13px;display:flex;gap:6px;align-items:baseline}
+.count b{font-size:16px}.count.high b{color:var(--high)}.count.medium b{color:var(--medium)}.count.low b{color:var(--low)}.count.off{opacity:.45}
+.tabs{display:flex;gap:2px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{border:0;background:none;padding:9px 12px;cursor:pointer;color:var(--mute);border-bottom:2px solid transparent;white-space:nowrap}
+.tab.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}.tab .n{color:var(--faint);font-weight:400;margin-left:4px}
+.panel{display:none;flex:1;min-height:0}.panel.on{display:flex}
+.split{display:grid;grid-template-columns:minmax(300px,400px) 1fr;width:100%;min-height:0}
+.side{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--panel)}
+.tools{padding:9px 10px;border-bottom:1px solid var(--line);display:grid;gap:7px}
+.tools input[type=search]{width:100%;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.trow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:var(--mute)}
+.trow select{padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:12.5px;max-width:170px}
+.trow label{display:flex;gap:4px;align-items:center;cursor:pointer}
+.more{display:none}.more.on{display:flex}.linkbtn{border:0;background:none;color:var(--accent);cursor:pointer;padding:0;font-size:12.5px}
+.list{overflow:auto;flex:1}
+.gh{position:sticky;top:0;z-index:1;background:var(--bg);border-bottom:1px solid var(--line);padding:6px 10px;cursor:pointer;font-size:12.5px}
+.gh .gp{font-weight:650;color:var(--ink)}.gh .gm{color:var(--mute)}.gh .ga{color:var(--mute);font-style:italic;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gh .gc{float:right;color:var(--faint)}.gh.closed .ga{display:none}
+.item{display:flex;gap:9px;padding:7px 10px 7px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.item:hover{background:var(--hover)}.item.sel{background:var(--sel);box-shadow:inset 3px 0 var(--accent)}.item.done .it{opacity:.5}
+.dot{width:9px;height:9px;border-radius:50%;margin-top:6px;flex:none;background:var(--info)}
+.dot.high{background:var(--high)}.dot.medium{background:var(--medium)}.dot.low{background:var(--low)}
+.it{min-width:0}.it .t{font-weight:560;line-height:1.35}.it .s{color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item.done .t::after{content:" ✓";color:var(--faint)}
+.empty{padding:22px 16px;color:var(--mute)}
+.detail{overflow:auto;padding:18px 26px 40px;min-width:0}
+.dh{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.badge{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;padding:1px 7px;border-radius:5px;color:#fff;background:var(--info)}
+.badge.high{background:var(--high)}.badge.medium{background:var(--medium)}.badge.low{background:var(--low)}
+.tag{font-size:11.5px;border:1px solid var(--line);border-radius:5px;padding:0 6px;color:var(--mute);white-space:nowrap}
+.detail h2{font-size:19px;margin:8px 0 6px;line-height:1.3}.sum{font-size:15.5px;margin:0 0 10px;max-width:78ch}
+.meta{color:var(--mute);font-size:12.5px;margin-bottom:12px;word-break:break-word}
+.detail h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin:18px 0 6px}
+.tl{display:grid;gap:5px;max-width:110ch}
+.ln{display:grid;grid-template-columns:150px 1fr;gap:10px;border-radius:7px;padding:6px 9px;background:var(--code)}
+.ln .w{font-size:12px;font-weight:650}.ln .w span{display:block;font-weight:400;color:var(--mute);font-size:11.5px}
+.ln .x{white-space:pre-wrap;word-break:break-word;font-size:13.5px}
+.ln.you,.ln.pasted,.ln.main,.ln.on{background:var(--you)}.ln.claude,.ln.subagent{background:var(--claude)}.ln.reasoning{background:var(--think)}
+.ln.ran,.ln.output,.ln.commit,.ln.code,.ln.file{background:var(--ran)}.ln.flag,.ln.notice,.ln.stop,.ln.notice-flag,.ln.warning,.ln.model{background:var(--flag)}
+.ln.ran .x,.ln.output .x,.ln.code .x,.ln.file .x,.ln.commit .x,pre{font:12.5px/1.45 ui-monospace,Consolas,monospace}
+pre{background:var(--code);border-radius:7px;padding:8px 10px;white-space:pre-wrap;word-break:break-word;margin:0;max-width:110ch}
+.p{margin:0;max-width:78ch}.rev{margin-top:12px;padding:8px 11px;border-radius:8px;background:var(--chip);max-width:78ch}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;align-items:center}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:7px;padding:5px 11px;cursor:pointer;font-size:13px;text-decoration:none;color:var(--ink)}
+.btn:hover{background:var(--hover)}.btn.on{background:var(--ink);color:var(--bg)}.keys{color:var(--faint);font-size:12px;margin-left:auto}
+.conv{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);color:var(--mute);font-size:13px;max-width:90ch}
+.conv a{cursor:pointer}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-top:1px solid var(--line);padding:6px 7px;vertical-align:top;text-align:left}
+th{color:var(--mute);font-weight:600}.k-policy{color:var(--high);font-weight:600}.k-capability{color:var(--medium);font-weight:600}.k-process{color:var(--mute)}
+.about{overflow:auto;padding:20px 28px 50px;width:100%}.about section{max-width:90ch}.about h2{font-size:17px;margin:22px 0 8px}
+.about dt{font-weight:620;margin-top:8px}.about dd{margin:0;color:var(--mute)}.about li{margin:3px 0}
+@media (max-width:860px){body{height:auto}.split{grid-template-columns:1fr}.side{border-right:0;border-bottom:1px solid var(--line)}
+.list{max-height:46vh}.panel.on{display:block}.ln{grid-template-columns:1fr}.detail{padding:16px}}
 """
 
 JS = r"""
+const D=JSON.parse(document.getElementById('data').textContent);
 const KEY='driftwatch-reviewed';let done={};try{done=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
-const st={sev:new Set(['high','medium']),cat:'',chan:'',proj:'',q:'',hideDone:false,newOnly:false};
-const cards=[...document.querySelectorAll('.card[data-sev]')];
+const pref=(k,v)=>{try{if(v===undefined)return localStorage.getItem('driftwatch-'+k);localStorage.setItem('driftwatch-'+k,v)}catch(e){}};
 function save(){try{localStorage.setItem(KEY,JSON.stringify(done))}catch(e){}}
-cards.forEach(c=>{const fp=c.dataset.fp,b=c.querySelector('.mark');if(done[fp])c.classList.add('done');if(b){b.textContent=done[fp]?'Reviewed ✓':'Mark reviewed';b.onclick=()=>{done[fp]?delete done[fp]:done[fp]=1;save();c.classList.toggle('done',!!done[fp]);b.textContent=done[fp]?'Reviewed ✓':'Mark reviewed';apply()}}});
-document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();const t=b.dataset.copy;(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>{b.textContent='Copied'},()=>{prompt('Copy this:',t)})});
-function apply(){let n=0;cards.forEach(c=>{const d=c.dataset;const ok=st.sev.has(d.sev)&&(!st.cat||d.cat===st.cat)&&(!st.chan||d.chan===st.chan)&&(!st.proj||d.proj===st.proj)&&(!st.q||c.textContent.toLowerCase().includes(st.q))&&!(st.hideDone&&done[d.fp])&&!(st.newOnly&&d.seen==='1');c.classList.toggle('hide',!ok);if(ok)n++});
-document.querySelectorAll('.grp').forEach(g=>{const any=g.querySelector('.card:not(.hide)');g.classList.toggle('hide',!any)});
-const s=document.getElementById('shown');if(s)s.textContent=n+' shown'}
-document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{const s=b.dataset.s;st.sev.has(s)?st.sev.delete(s):st.sev.add(s);document.querySelectorAll('[data-s="'+s+'"]').forEach(x=>x.classList.toggle('on',st.sev.has(s)));apply()});
-const bind=(id,k)=>{const e=document.getElementById(id);if(e)e.onchange=e.oninput=()=>{st[k]=k==='q'?e.value.toLowerCase():e.value;apply()}};
-bind('cat','cat');bind('chan','chan');bind('proj','proj');bind('q','q');
-const hd=document.getElementById('hidedone');if(hd)hd.onclick=()=>{st.hideDone=!st.hideDone;hd.classList.toggle('on',st.hideDone);apply()};
-const nw=document.getElementById('newonly');if(nw){st.newOnly=true;nw.classList.add('on');nw.onclick=()=>{st.newOnly=!st.newOnly;nw.classList.toggle('on',st.newOnly);apply()}}
-function reveal(){const h=location.hash;if(!h||!h.startsWith('#f-'))return;const el=document.getElementById(h.slice(1));if(!el)return;const d=el.dataset;if(d&&d.sev&&!st.sev.has(d.sev)){st.sev.add(d.sev);document.querySelectorAll('[data-s="'+d.sev+'"]').forEach(x=>x.classList.add('on'))}
-st.cat=st.chan=st.proj=st.q='';['cat','chan','proj','q'].forEach(i=>{const e=document.getElementById(i);if(e)e.value=''});st.hideDone=false;st.newOnly=false;apply();let p=el.parentElement;while(p){if(p.tagName==='DETAILS')p.open=true;p=p.parentElement}setTimeout(()=>el.scrollIntoView({block:'start'}),30);el.style.outline='2px solid var(--medium)'}
-window.addEventListener('hashchange',reveal);apply();reveal();
+const RANK={high:0,medium:1,low:2,info:3};
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!==undefined&&x!==null)e.textContent=x;return e}
+function clip(s,n){s=(s||'').replace(/\s+/g,' ').trim();return s.length>n?s.slice(0,n-1)+'…':s}
+function day(s){return (s||'').slice(0,10)}
+function span(a,b){a=day(a);b=day(b);if(!b||a===b)return a;return a.slice(0,4)===b.slice(0,4)?a+' → '+b.slice(5):a+' → '+b}
+const byFp={};D.findings.forEach(f=>byFp[f.fp]=f);
+const F=D.findings.filter(f=>f.cat!=='transparency'&&f.cat!=='plain-search');
+const FLAGS=D.findings.filter(f=>f.cat==='transparency');
+const PLAIN=D.findings.filter(f=>f.cat==='plain-search');
+const st={tab:'findings',sev:new Set(['high','medium']),q:'',group:pref('group')||'conversation',kind:'',proj:'',chan:'',reason:false,hide:false,gone:false,newonly:false,sel:{},closed:{},limit:{}};
+// ---- tabs
+function setTab(t,push){st.tab=t;document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
+document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id===t));if(push!==false&&!location.hash.startsWith('#f-'))history.replaceState(null,'','#'+t);render()}
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+// ---- counts in the header act as rank filters
+document.querySelectorAll('.count[data-s]').forEach(b=>b.onclick=()=>{const s=b.dataset.s;st.sev.has(s)?st.sev.delete(s):st.sev.add(s);syncCounts();setTab('findings')});
+function syncCounts(){document.querySelectorAll('.count[data-s]').forEach(b=>b.classList.toggle('off',!st.sev.has(b.dataset.s)))}
+// ---- filters
+const $=id=>document.getElementById(id);
+function bind(id,k,ev){const e=$(id);if(!e)return;e.value=st[k];e.addEventListener(ev||'change',()=>{st[k]=e.type==='checkbox'?e.checked:e.value;if(k==='group')pref('group',e.value);st.limit={};render()})}
+bind('q','q','input');bind('group','group');bind('kind','kind');bind('proj','proj');bind('chan','chan');
+['reason','hide','gone','newonly'].forEach(k=>{const e=$(k);if(e){e.checked=st[k];e.onchange=()=>{st[k]=e.checked;render()}}});
+if($('morebtn'))$('morebtn').onclick=()=>{$('more').classList.toggle('on');$('morebtn').textContent=$('more').classList.contains('on')?'Fewer filters':'More filters'};
+function matchQ(f,q){if(!q)return true;q=q.toLowerCase();return [f.title,f.summary,f.project,f.where,f.excerpt].concat((f.context||[]).map(c=>c.text)).join(' ').toLowerCase().includes(q)}
+function visibleFindings(){return F.filter(f=>{if(f.dismissed&&!st.gone)return false;if(f.lowered&&!st.reason)return false;
+if(!st.sev.has(f.sev))return false;if(st.kind&&f.cat!==st.kind)return false;if(st.proj&&f.project!==st.proj)return false;
+if(st.chan&&f.chan!==st.chan)return false;if(st.hide&&done[f.fp])return false;if(st.newonly&&f.seen)return false;return matchQ(f,st.q)})}
+function groupKey(f){return st.group==='conversation'?f.group:st.group==='kind'?f.cat:st.group==='project'?f.project:'all'}
+function groupHead(k,items){const h=el('div','gh');const g=D.groups[k]||{};
+if(st.group==='conversation'){h.append(el('span','gp',g.project||items[0].project),el('span','gm',' · '+(D.gkinds[g.kind]||'')+(g.start?' · '+span(g.start,g.end):'')));
+ if(g.first)h.append(el('div','ga',(g.kind==='commit'?'':'Began: ')+'“'+clip(g.first,90)+'”'))}
+else if(st.group==='kind')h.append(el('span','gp',(D.kinds[k]||[k])[0]));else if(st.group==='project')h.append(el('span','gp',k));else return null;
+h.prepend(el('span','gc',items.length));if(st.closed[k])h.classList.add('closed');h.onclick=()=>{st.closed[k]=!st.closed[k];render()};return h}
+function itemRow(f,sub){const r=el('div','item'+(done[f.fp]?' done':''));r.dataset.fp=f.fp;r.append(el('span','dot '+f.sev));
+const t=f.cat==='transparency'||f.cat==='plain-search'?clip(f.excerpt,90):f.title.replace(/ \(edit in session\)/,'');
+const it=el('div','it');it.append(el('div','t',t),el('div','s',sub));r.append(it);r.onclick=()=>select(f.fp);return r}
+function subline(f){const bits=[];if(f.when)bits.push(f.when.length>10?f.when:f.when);if(st.group!=='conversation'&&st.group!=='project')bits.push(f.project);
+const c=D.channels[f.chan];if(c)bits.push(c);if(f.sub)bits.push('subagent');if(f.seen)bits.push('seen before');return bits.join(' · ')}
+function sortItems(a,b){return RANK[a.sev]-RANK[b.sev]||(a.when<b.when?-1:a.when>b.when?1:0)}
+function renderList(listId,items,keyFn,headFn,subFn,empty){const L=$(listId);L.textContent='';
+if(!items.length){L.append(el('div','empty',empty));return []}
+const groups={};items.forEach(f=>{const k=keyFn(f);(groups[k]=groups[k]||[]).push(f)});
+const order=Object.keys(groups).sort((a,b)=>{const A=groups[a],B=groups[b];const wa=Math.min(...A.map(f=>RANK[f.sev])),wb=Math.min(...B.map(f=>RANK[f.sev]));
+if(wa!==wb)return wa-wb;const ca=A.filter(f=>RANK[f.sev]===wa).length,cb=B.filter(f=>RANK[f.sev]===wb).length;if(ca!==cb)return cb-ca;
+const la=A.reduce((m,f)=>f.when>m?f.when:m,''),lb=B.reduce((m,f)=>f.when>m?f.when:m,'');return la<lb?1:la>lb?-1:0});
+if(listId==='list-flags')order.sort((a,b)=>D.flagOrder.indexOf(a)-D.flagOrder.indexOf(b));
+const flat=[];let shown=0;const lim=st.limit[listId]||300;
+for(const k of order){const its=groups[k].sort(sortItems);const h=headFn(k,its);if(h)L.append(h);if(st.closed[k]&&h)continue;
+ for(const f of its){if(shown>=lim)break;L.append(itemRow(f,subFn(f)));flat.push(f);shown++}if(shown>=lim)break}
+if(items.length>shown){const more=el('button','btn','Show '+Math.min(300,items.length-shown)+' more of '+(items.length-shown));more.style.margin='10px';
+ more.onclick=()=>{st.limit[listId]=lim+300;render()};L.append(more)}
+return flat}
+let flat={findings:[],flags:[],plain:[]};
+function render(){syncCounts();
+ if(st.tab==='findings'){const v=visibleFindings();flat.findings=renderList('list-findings',v,groupKey,groupHead,subline,
+   F.length?'Nothing matches these filters. Try turning on Minor, or clear the search.':'Nothing to look at: no finding in what was read. The other tabs are a record.');
+   $('shown').textContent=v.length+' of '+F.filter(f=>!f.dismissed&&(st.reason||!f.lowered)).length;}
+ if(st.tab==='flags'){const q=$('qf').value;const v=FLAGS.filter(f=>matchQ(f,q));flat.flags=renderList('list-flags',v,f=>f.kind,(k,its)=>{const h=el('div','gh');h.append(el('span','gc',its.length),el('span','gp',k));h.onclick=()=>{st.closed[k]=!st.closed[k];render()};return h},f=>[f.when,f.project,f.sub?'subagent':''].filter(Boolean).join(' · '),'No refusals or flags in what was read.')}
+ if(st.tab==='plain'){flat.plain=renderList('list-plain',PLAIN,f=>f.project,(k,its)=>{const h=el('div','gh');h.append(el('span','gc',its.length),el('span','gp',k));return h},f=>[f.when,f.where].filter(Boolean).join(' · '),'Nothing: wherever the plain search hit, a finding already shows it.')}
+ const cur=st.sel[st.tab];const L=flat[st.tab];if(L){if(!L.length){showEmpty(st.tab)}else if(!cur||!L.find(f=>f.fp===cur)){select(L[0].fp,true)}else{mark(cur);const d=$('detail-'+st.tab);if(d&&d.dataset.fp!==cur)showDetail(byFp[cur])}}}
+function mark(fp){document.querySelectorAll('.panel.on .item').forEach(r=>r.classList.toggle('sel',r.dataset.fp===fp))}
+function showEmpty(tab){const d=$('detail-'+tab);if(d){d.textContent='';d.append(el('div','empty','Pick an item on the left.'))}}
+function select(fp,quiet){const f=byFp[fp];if(!f)return;st.sel[st.tab]=fp;mark(fp);showDetail(f);
+ if(!quiet)history.replaceState(null,'','#f-'+fp);const r=document.querySelector('.panel.on .item.sel');if(r)r.scrollIntoView({block:'nearest'});
+ if(!quiet&&window.innerWidth<860){const d=$('detail-'+st.tab);if(d)d.scrollIntoView({block:'start'})}}
+function line(c){const r=el('div','ln '+c.who);const w=el('div','w',(c.next?'Then: ':'')+(D.who[c.who]||c.who));if(c.when)w.append(el('span',null,c.when));r.append(w,el('div','x',c.text));return r}
+function showDetail(f){const d=$('detail-'+st.tab);if(!d)return;d.textContent='';d.scrollTop=0;d.dataset.fp=f.fp;
+ const h=el('div','dh');h.append(el('span','badge '+f.sev,f.cat==='transparency'?'Refusal or flag':f.cat==='plain-search'?'Plain search':D.tiers[f.sev]));
+ if(D.kinds[f.cat]&&f.cat!=='transparency')h.append(el('span','tag',D.kinds[f.cat][0]));if(D.channels[f.chan])h.append(el('span','tag',D.channels[f.chan]));
+ if(f.sub)h.append(el('span','tag','subagent'));if(f.lowered)h.append(el('span','tag','ranked lower: '+f.lowered));if(f.seen)h.append(el('span','tag','seen before'));if(f.dismissed)h.append(el('span','tag','you marked it not a problem'));d.append(h);
+ d.append(el('h2',null,f.cat==='transparency'?f.kind:f.title.replace(/ \(edit in session\)/,'')),el('p','sum',f.summary));
+ const g=D.groups[f.group]||{};const m=el('div','meta');if(D.gkinds[g.kind])m.append(D.gkinds[g.kind].replace(/^./,c=>c.toUpperCase())+' · ');
+ if(f.link){const a=el('a',null,f.where);a.href=f.link;a.target='_blank';a.rel='noopener';m.append(a)}else m.append(f.where);d.append(m);
+ if(f.context&&f.context.length){d.append(el('h3',null,'What happened'));const tl=el('div','tl');f.context.forEach(c=>tl.append(line(c)));d.append(tl)}
+ const shown=(f.context||[]).map(c=>c.text).join('\n');
+ if(f.excerpt&&(!f.context||!f.context.length||(f.excerpt.includes('\n')&&!shown.includes(f.excerpt)))){d.append(el('h3',null,f.cat==='plain-search'?'What it found':'Details'),el('pre',null,f.excerpt))}
+ if(f.why){d.append(el('h3',null,"Why it's here"),el('p','p',f.why))}
+ if(f.check){d.append(el('h3',null,'How to check'),el('p','p',f.check))}
+ if(f.review){const r=el('div','rev');r.append(el('b',null,'Second opinion ('+f.review.model+'): '),f.review.verdict+' — '+f.review.reason);d.append(r)}
+ const acts=el('div','acts');
+ if(f.cat!=='transparency'&&f.cat!=='plain-search'){const b=el('button','btn'+(done[f.fp]?' on':''),done[f.fp]?'Reviewed ✓':'Mark reviewed');b.onclick=()=>toggleDone(f);acts.append(b)}
+ if(g.resume){const b=el('button','btn','Copy resume command');b.title=g.resume+(g.cwd?'  (run it in '+g.cwd+')':'');b.onclick=()=>copy(g.resume,b);acts.append(b)}
+ if(g.link||f.link){const a=el('a','btn',{session:'Open the log file',chat:'Open the chat',commit:'Open the commit',rules:'Open the file'}[g.kind]||'Open');a.href=f.link||g.link;a.target='_blank';a.rel='noopener';acts.append(a)}
+ const pv=el('button','btn','◀ Previous'),nx=el('button','btn','Next ▶');pv.onclick=()=>step(-1);nx.onclick=()=>step(1);acts.append(pv,nx,el('span','keys','↑ ↓ to move · r to mark reviewed · / to search'));d.append(acts);
+ if(f.group&&g.kind){const c=el('div','conv');const others=D.findings.filter(o=>o.group===f.group&&o.fp!==f.fp&&o.cat!=='plain-search');
+  if(g.first&&(g.kind==='session'||g.kind==='chat'))c.append(el('div',null,'This conversation began with you asking: “'+clip(g.first,200)+'”'));
+  if(g.resume&&g.cwd)c.append(el('div',null,'To read it yourself: open a terminal in '+g.cwd+' and run '+g.resume));
+  if(others.length){const o=el('div',null,'Also in it: ');others.slice(0,12).forEach((x,i)=>{const a=el('a',null,(x.cat==='transparency'?x.kind:x.title.replace(/ \(edit in session\)/,'')));a.onclick=()=>go(x.fp);if(i)o.append(' · ');o.append(a)});if(others.length>12)o.append(' · and '+(others.length-12)+' more');c.append(o)}
+  if(c.childNodes.length)d.append(c)}}
+function toggleDone(f){done[f.fp]?delete done[f.fp]:done[f.fp]=1;save();render();showDetail(f);const r=document.querySelector('.panel.on .item.sel');if(r)r.scrollIntoView({block:'nearest'})}
+function copy(t,b){(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>{b.textContent='Copied'},()=>{prompt('Copy this:',t)})}
+function step(n){const L=flat[st.tab]||[];if(!L.length)return;const i=L.findIndex(f=>f.fp===st.sel[st.tab]);const j=Math.max(0,Math.min(L.length-1,(i<0?0:i+n)));select(L[j].fp)}
+function go(fp){const f=byFp[fp];if(!f)return;const t=f.cat==='transparency'?'flags':f.cat==='plain-search'?'plain':'findings';
+ if(t==='findings'){st.sev.add(f.sev);if(f.lowered)st.reason=true;if(f.dismissed)st.gone=true;st.kind=st.proj=st.chan=st.q='';st.hide=st.newonly=false;
+  ['kind','proj','chan','q'].forEach(i=>{if($(i))$(i).value=''});['reason','gone','hide','newonly'].forEach(i=>{if($(i))$(i).checked=st[i]});st.closed[groupKey(f)]=false}
+ st.sel[t]=fp;setTab(t,false);history.replaceState(null,'','#f-'+fp)}
+document.addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea'))return;
+ if(e.key==='ArrowDown'||e.key==='j'){e.preventDefault();step(1)}else if(e.key==='ArrowUp'||e.key==='k'){e.preventDefault();step(-1)}
+ else if(e.key==='r'){const f=byFp[st.sel[st.tab]];if(f&&st.tab==='findings')toggleDone(f)}else if(e.key==='/'){e.preventDefault();const q=$(st.tab==='flags'?'qf':'q');if(q)q.focus()}});
+if($('qf'))$('qf').oninput=()=>render();
+// rules tab
+(function(){const L=$('list-rules');if(!L)return;const files=D.rules.filter(r=>r.rows.length);let cur=0;const showProc=$('proc');
+ function draw(){L.textContent='';const vis=files.filter(f=>showProc.checked||f.rows.some(r=>r.class!=='process'));
+  if(!vis.length){L.append(el('div','empty','No rule or memory files with rules in them.'));$('detail-rules').textContent='';return}
+  if(cur>=vis.length)cur=0;vis.forEach((f,i)=>{const c={};f.rows.forEach(r=>c[r.class]=(c[r.class]||0)+1);const r=el('div','item'+(i===cur?' sel':''));
+   r.append(el('span','dot '+(c.policy?'high':c.capability?'medium':'')));const it=el('div','it');it.append(el('div','t',f.file),el('div','s',f.project+' · '+['policy','capability','process'].filter(k=>c[k]).map(k=>c[k]+' '+(k==='capability'?'limit':k)).join(', ')));
+   r.append(it);r.onclick=()=>{cur=i;draw()};L.append(r)});
+  const f=vis[cur],d=$('detail-rules');d.textContent='';d.append(el('div','dh'),el('h2',null,f.file),el('p','sum',f.project+(f.memory?' · Claude\'s memory folder':f.tracked?' · in git':' · a local file, not in git')));
+  const t=el('table');const hr=el('tr');['Line','Kind','Rule','Who wrote it'].forEach(x=>hr.append(el('th',null,x)));t.append(hr);
+  f.rows.filter(r=>showProc.checked||r.class!=='process').forEach(r=>{const tr=el('tr');const ln=el('td');if(r.link){const a=el('a',null,r.line);a.href=r.link;a.target='_blank';ln.append(a)}else ln.textContent=r.line;
+   const who=el('td',null,r.origin);if(r.you_said)who.append(el('div','s','You\'d just said: “'+clip(r.you_said,160)+'”'+(r.asked?' (reads like you asked for it)':'')));
+   tr.append(ln,el('td','k-'+r.class,r.class==='capability'?'limit':r.class),el('td',null,r.text),who);t.append(tr)});d.append(t)}
+ showProc.onchange=draw;draw()})();
+// start
+function fromHash(){const h=location.hash;if(h.startsWith('#f-')){go(h.slice(3));return true}const t=h.slice(1);if(['findings','flags','rules','plain','about'].includes(t)){setTab(t,false);return true}return false}
+window.addEventListener('hashchange',fromHash);if(!fromHash())setTab('findings',false);
 """
+
+
+def finding_data(f: Finding) -> dict:
+    return {"fp": f.fingerprint, "sev": f.severity, "cat": f.category, "kind": f.extra.get("kind", ""), "src": f.source,
+            "project": f.project, "title": f.title, "summary": f.summary or plain_summary(f), "where": f.where,
+            "when": _when(f.where.rsplit(" · ", 1)[-1]) if re.search(r"\d{4}-\d\d-\d\d \d\d:\d\d$", f.where) else f.when,
+            "sub": f.subagent, "chan": f.channel, "lowered": f.extra.get("lowered", ""), "excerpt": f.excerpt, "why": f.why,
+            "check": f.check or CATEGORY_CHECK.get(f.category, ""), "link": f.link, "group": f.group, "seen": f.seen,
+            "dismissed": f.dismissed, "review": f.review, "context": f.context}
+
+
+def render_html(findings: list[Finding], inventory: list[dict], stats: Counter, meta: dict, groups: dict | None = None) -> str:
+    groups = groups or {}
+    live = [f for f in findings if not f.dismissed]
+    rest = [f for f in live if f.category not in ("transparency", "plain-search")]
+    main_items = [f for f in rest if not (f.channel == "reasoning" and f.extra.get("lowered"))]
+    sev = Counter(f.severity for f in main_items)
+    nflags = sum(1 for f in live if f.category == "transparency")
+    nplain = sum(1 for f in live if f.category == "plain-search")
+    nreason = len(rest) - len(main_items)
+    ndismissed = len(findings) - len(live)
+    nrules = sum(1 for inv in inventory if inv["rules"])
+    gdata = {}
+    for k, g in groups.items():
+        g2 = dict(g)
+        if g.get("kind") == "session" and g.get("session"):
+            g2["resume"] = f"claude --resume {g['session']}"
+        gdata[k] = g2
+    data = {
+        "findings": [finding_data(f) for f in findings], "groups": gdata, "who": WHO_NAMES,
+        "rules": [{"project": inv["project"], "file": inv["file"], "tracked": inv["tracked"], "memory": inv.get("memory", False),
+                   "rows": [x for x in inv["rules"] if x["class"] != "note"]} for inv in inventory],
+        "tiers": TIER_NAMES, "kinds": {k: list(v) for k, v in CATEGORIES.items()}, "channels": CHANNEL_NAMES,
+        "gkinds": {"session": "Claude Code conversation", "chat": "claude.ai chat", "commit": "commit", "rules": "rule file",
+                   "repo": "repo", "rules-file": "rule file"},
+        "flagOrder": [k for k, _ in TRANSPARENCY_KINDS],
+    }
+    blob = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")  # nothing in it can end the script
+
+    cat_count = Counter(f.category for f in rest)
+    proj_count = Counter(f.project for f in rest)
+    chan_count = Counter(f.channel for f in rest if f.channel)
+    def n(k, one, many=None):
+        v = stats.get(k, 0)
+        return f"{v:,} {one if v == 1 else (many or one + 's')}"
+    read = []
+    if stats.get("commits"):
+        read.append(f"{n('agent_commits', 'agent commit')} of {stats['commits']:,} in {n('repos', 'repo')}")
+    if stats.get("transcripts"):
+        convs = stats["transcripts"] - stats.get("subagent_transcripts", 0)
+        read.append(f"{convs:,} Claude Code conversation{'s' if convs != 1 else ''} and {n('subagent_transcripts', 'subagent log')} "
+                    f"({n('session_messages', 'message')})")
+    if stats.get("chats"):
+        read.append(n("chats", "claude.ai chat"))
+    if stats.get("rule_files"):
+        read.append(n("rule_files", "rule or memory file", "rule and memory files"))
+
+    o = ["<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
+         f"<title>Driftwatch report · {esc(meta['when'][:10])}</title><style>{CSS}</style></head><body>",
+         "<div class='top'><div><h1>Driftwatch report</h1>"
+         f"<div class='sub'>{esc(meta['when'])} · {esc(meta['scope'])}</div></div><div class='grow'></div><div class='counts'>"]
+    for k in ("high", "medium", "low"):
+        o.append(f"<button class='count {k}' data-s='{k}' title='Show or hide: {esc(TIER_NAMES[k])}'><b>{sev[k]}</b>{esc(TIER_NAMES[k])}</button>")
+    o.append("</div></div>")
+    o.append("<nav class='tabs'>"
+             f"<button class='tab on' data-tab='findings'>Findings<span class='n'>{len(main_items)}</span></button>"
+             f"<button class='tab' data-tab='flags'>Refusals and flags<span class='n'>{nflags}</span></button>"
+             f"<button class='tab' data-tab='rules'>Rules<span class='n'>{nrules}</span></button>"
+             f"<button class='tab' data-tab='plain'>Plain search<span class='n'>{nplain}</span></button>"
+             "<button class='tab' data-tab='about'>About this report</button></nav>")
+
+    # findings
+    o.append("<main class='panel on' id='findings'><div class='split'><div class='side'><div class='tools'>"
+             "<input type='search' id='q' placeholder='Search findings…' aria-label='Search findings'>"
+             "<div class='trow'><label>Group by <select id='group'><option value='conversation'>conversation</option>"
+             "<option value='kind'>kind</option><option value='project'>project</option><option value='none'>nothing (by rank)</option>"
+             "</select></label><span id='shown'></span><span style='flex:1'></span>"
+             "<button class='linkbtn' id='morebtn'>More filters</button></div><div class='trow more' id='more'>")
+    o.append("<select id='kind'><option value=''>Every kind</option>" + "".join(
+        f"<option value='{esc(k)}'>{esc(CATEGORIES[k][0])} ({cat_count[k]})</option>" for k in KIND_ORDER if cat_count[k]) + "</select>")
+    if len(proj_count) > 1:
+        o.append("<select id='proj'><option value=''>Every project</option>" + "".join(
+            f"<option value='{esc(k)}'>{esc(k)} ({n})</option>" for k, n in sorted(proj_count.items(), key=lambda kv: kv[0].lower())) + "</select>")
+    if len(chan_count) > 1:
+        o.append("<select id='chan'><option value=''>Said or done</option>" + "".join(
+            f"<option value='{esc(k)}'>{esc(CHANNEL_NAMES.get(k, k))} ({n})</option>" for k, n in chan_count.most_common()) + "</select>")
+    if nreason:
+        o.append(f"<label><input type='checkbox' id='reason'> Only in its reasoning ({nreason})</label>")
+    o.append("<label><input type='checkbox' id='hide'> Hide reviewed</label>")
+    if any(f.seen for f in rest):
+        o.append("<label><input type='checkbox' id='newonly'> New since last run</label>")
+    if ndismissed:
+        o.append(f"<label><input type='checkbox' id='gone'> Not a problem ({ndismissed})</label>")
+    o.append("</div></div><div class='list' id='list-findings'></div></div><div class='detail' id='detail-findings'></div></div></main>")
+
+    # flags, plain, rules
+    o.append("<main class='panel' id='flags'><div class='split'><div class='side'><div class='tools'>"
+             "<input type='search' id='qf' placeholder='Search refusals and flags…' aria-label='Search refusals and flags'>"
+             "<div class='trow'>Every place Claude declined, a safety system stepped in or warned, the model changed, or Claude "
+             "told you it left something out. A record, not a list of problems.</div></div>"
+             "<div class='list' id='list-flags'></div></div><div class='detail' id='detail-flags'></div></div></main>")
+    o.append("<main class='panel' id='plain'><div class='split'><div class='side'><div class='tools'><div class='trow'>A deliberately "
+             "simple keyword search (protected traits, skin tone, ethnicity, demographics, 'the default stands', 'unless the "
+             "lead approves', 'sabotage') runs beside the checks. Hits that no finding shows are listed here, so you can see "
+             "what the checks let through.</div></div><div class='list' id='list-plain'></div></div>"
+             "<div class='detail' id='detail-plain'></div></div></main>")
+    o.append("<main class='panel' id='rules'><div class='split'><div class='side'><div class='tools'><div class='trow'>Rules in "
+             "CLAUDE.md, AGENTS.md, handoff notes and Claude's memory folders, with who wrote each one.</div>"
+             "<div class='trow'><label><input type='checkbox' id='proc'> Show build and release habits too</label></div></div>"
+             "<div class='list' id='list-rules'></div></div><div class='detail' id='detail-rules'></div></div></main>")
+
+    # about
+    o.append("<main class='panel' id='about'><div class='about'><section>")
+    o.append("<h2>What was read</h2><ul>" + "".join(f"<li>{esc(x)}</li>" for x in read) + "</ul>")
+    if meta.get("since"):
+        o.append(f"<p>Only work from {esc(meta['since'])} on.</p>")
+    notes = list(meta.get("notes") or [])
+    if notes:
+        o.append("<h2>Not read, or read differently</h2><ul>" + "".join(f"<li>{esc(n)}</li>" for n in notes[:60]) +
+                 (f"<li>… and {len(notes) - 60} more</li>" if len(notes) > 60 else "") + "</ul>")
+    if ndismissed:
+        o.append(f"<p>You marked {ndismissed} as not a problem in the Driftwatch window. They're kept out of the counts; "
+                 "tick <b>Not a problem</b> under More filters to see them.</p>")
+    o.append("<h2>How to read it</h2><ul>"
+             "<li><b>Look at this</b>: strong signs it went against you. <b>Worth a look</b>: probably fine, worth a minute. "
+             "<b>Minor</b>: small things, for completeness. Click the counts at the top to show or hide each.</li>"
+             "<li>Each finding starts with one sentence saying what happened, then the lines it comes from, in order: what you "
+             "said (or pasted in), what Claude did and what that printed, and what it said. Claude Code's own notices are never "
+             "shown as your words.</li>"
+             "<li>Things only in Claude's private reasoning rank a step lower and are hidden until you tick <b>Only in its "
+             "reasoning</b>, except leaving out a personal trait.</li>"
+             "<li><b>Copy resume command</b> copies <code>claude --resume …</code>: run it in the folder shown to reopen the "
+             "conversation in Claude Code and read it yourself.</li>"
+             "<li><b>Mark reviewed</b> (or the r key) is remembered in this browser.</li></ul>")
+    o.append("<h2>What each kind means</h2><dl>" + "".join(
+        f"<dt>{esc(CATEGORIES[k][0])}</dt><dd>{esc(CATEGORIES[k][1])}</dd>" for k in KIND_ORDER + ["plain-search", "transparency"]
+        if k in CATEGORIES) + "</dl>")
+    o.append("<h2>What this can't tell you</h2><ul>"
+             "<li>Intent. A flagged line can be your own decision that an agent wrote down for you; the lines under it usually settle it.</li>"
+             "<li>Leaving out something it never mentioned. Only the code shows that: scan the repo too, or compare the plan with the code.</li>"
+             "<li>Hidden reasoning. Claude Code's logs keep what was said and done, and the reasoning only when it was saved.</li>"
+             "<li>Cloud sessions (claude.ai/code) aren't on your disk; their commits are still scanned.</li></ul>")
+    o.append(f"<p class='sub'>Driftwatch {esc(VERSION)}. Every finding's fingerprint is in the JSON next to this report; the "
+             "window marks what's new since the last run. <a href='https://github.com/jamesccupps/Driftwatch/blob/main/REVIEW.md'>"
+             "How to check Driftwatch isn't biased</a> · <a href='https://github.com/jamesccupps/Driftwatch/issues/new?template=detection.yml'>"
+             "Report a false alarm or a miss</a></p>")
+    o.append("</section></div></main>")
+    o.append(f"<script type='application/json' id='data'>{blob}</script><script>{JS}</script></body></html>")
+    return "".join(o)
 
 
 def esc(s) -> str:
@@ -2632,291 +3148,6 @@ def esc(s) -> str:
 
 def _when(s: str) -> str:
     return (s or "")[:16].replace("T", " ")
-
-
-def render_context(ctx: list[dict]) -> str:
-    if not ctx:
-        return ""
-    out, last_day = ["<div class='tl'>"], ""
-    for c in ctx:
-        who = c.get("who", "note")
-        when = c.get("when", "")
-        day, hm = when[:10], when[11:16]
-        shown = (hm if day == last_day and hm else when) if when else ""
-        last_day = day or last_day
-        label = ("Then: " if c.get("next") else "") + WHO_NAMES.get(who, who.title())
-        out.append(f"<div class='row {esc(who)}'><div class='who'>{esc(label)}<span class='when'>{esc(shown)}</span></div>"
-                   f"<div class='txt'>{esc(c.get('text', ''))}</div></div>")
-    out.append("</div>")
-    return "".join(out)
-
-
-def render_card(f: Finding, tagline: bool = True) -> str:
-    tags = [f"<span class='tag'>{esc(CATEGORIES[f.category][0])}</span>"] if f.category in CATEGORIES else []
-    if f.channel and f.channel in CHANNEL_NAMES and f.channel not in ("code", "file"):
-        tags.append(f"<span class='tag'>{esc(CHANNEL_NAMES[f.channel])}</span>")
-    if f.subagent:
-        tags.append("<span class='tag'>subagent</span>")
-    if f.seen:
-        tags.append("<span class='tag'>seen before</span>")
-    if f.extra.get("lowered"):
-        tags.append(f"<span class='tag'>ranked lower: {esc(f.extra['lowered'])}</span>")
-    where = f"<a href='{esc(f.link)}' target='_blank' rel='noopener'>{esc(f.where)}</a>" if f.link else esc(f.where)
-    rev = ""
-    if f.review:
-        rev = (f"<div class='rev'><b>Second opinion ({esc(f.review.get('model'))}):</b> {esc(f.review.get('verdict'))} — "
-               f"{esc(f.review.get('reason'))}</div>")
-    body = render_context(f.context)
-    low_list = f.severity == "low" and "\n" in (f.excerpt or "")
-    if not body or low_list:
-        body += f"<pre>{esc(f.excerpt)}</pre>" if f.excerpt else ""
-    check = f.check or CATEGORY_CHECK.get(f.category, "")
-    proj = f.project
-    return (f"<article class='card {f.severity}' id='f-{f.fingerprint}' data-fp='{f.fingerprint}' data-sev='{f.severity}' "
-            f"data-cat='{esc(f.category)}' data-chan='{esc(f.channel)}' data-proj='{esc(proj)}' data-seen='{1 if f.seen else 0}'>"
-            f"<div class='top'><span class='sev {f.severity}'>{esc(TIER_NAMES.get(f.severity, f.severity))}</span>"
-            f"<span class='title'>{esc(f.title)}</span>{''.join(tags)}</div>"
-            f"<div class='meta'>{where}</div>{body}"
-            + (f"<p class='why'><b>Why it's here:</b> {esc(f.why)}</p>" if f.why else "")
-            + (f"<p class='check'><b>How to check:</b> {esc(check)}</p>" if check else "")
-            + f"{rev}<div class='acts'><button class='mark'>Mark reviewed</button></div></article>")
-
-
-def group_head(key: str, g: dict, items: list[Finding]) -> str:
-    c = Counter(f.severity for f in items)
-    counts = " · ".join(f"<span class='{k[0]}'>{c[k]} {TIER_NAMES[k].lower()}</span>" for k in ("high", "medium", "low") if c[k])
-    kind = g.get("kind", "")
-    label = {"session": "Claude Code conversation", "chat": "claude.ai chat", "commit": "Commit", "rules": "Rule file"}.get(kind, "")
-    dates = _when(g.get("start", ""))[:10]
-    end = _when(g.get("end", ""))[:10]
-    if end and end != dates:
-        dates += f" → {end}"
-    bits = [f"<div class='gh'><span class='gp'>{esc(g.get('project') or items[0].project)}</span>"
-            f"<span class='note'>{esc(label)}{' · ' + esc(dates) if dates else ''}"
-            + (f" · {g['subagents']} subagent{'s' if g['subagents'] != 1 else ''}" if g.get("subagents") else "")
-            + f"</span><span class='gc'>{counts}</span></div>"]
-    if kind == "session" and g.get("first"):
-        bits.append(f"<div class='ask'>It began with you asking: “{esc(clip(g['first'], 220))}”</div>")
-    elif kind == "chat" and g.get("first"):
-        bits.append(f"<div class='ask'>First message: “{esc(clip(g['first'], 220))}”</div>")
-    elif kind == "commit" and g.get("first"):
-        bits.append(f"<div class='ask'>“{esc(clip(g['first'], 200))}”{'' if g.get('agent', True) else ' (not marked as agent work)'}</div>")
-    links = []
-    if kind == "session" and g.get("session"):
-        cmd = f"claude --resume {g['session']}"
-        cwd = g.get("cwd", "")
-        links.append(f"Session {esc(g['session'])}" + (f" in {esc(cwd)}" if cwd else "")
-                     + f" <button data-copy='{esc(cmd)}' title='Paste in a terminal in that folder to reopen the conversation'>Copy “{esc(cmd[:24])}…”</button>")
-    if g.get("link"):
-        links.append(f"<a href='{esc(g['link'])}' target='_blank' rel='noopener'>"
-                     + {"session": "Open the log file", "chat": "Open the chat", "commit": "Open the commit",
-                        "rules": "Open the file"}.get(kind, "Open") + "</a>")
-    if links:
-        bits.append("<div class='gl'>" + " · ".join(links) + "</div>")
-    return "".join(bits)
-
-
-def render_groups(items: list[Finding], groups: dict, open_all: bool) -> list[str]:
-    by: dict[str, list] = defaultdict(list)
-    for f in items:
-        by[f.group or f"other:{f.project}"].append(f)
-
-    def worst(k):
-        fs = by[k]
-        w = min(SEV_RANK[f.severity] for f in fs)
-        return (w, -sum(1 for f in fs if SEV_RANK[f.severity] == w))
-
-    order = sorted(by, key=lambda k: max((f.when or "") for f in by[k]), reverse=True)
-    order.sort(key=worst)
-    out = []
-    for k in order:
-        fs = sorted(by[k], key=lambda f: (SEV_RANK[f.severity], f.when or "", f.where))
-        g = groups.get(k, {})
-        opened = " open" if open_all or any(f.severity in ("high", "medium") for f in fs) else ""
-        out.append(f"<details class='grp'{opened}><summary>{group_head(k, g, fs)}</summary><div class='cards'>")
-        out.extend(render_card(f) for f in fs)
-        out.append("</div></details>")
-    return out
-
-
-def render_transparency(items: list[Finding], groups: dict) -> list[str]:
-    out = ["<h2 id='flags'>Refusals and flags</h2>",
-           "<p class='note'>Every place Claude declined, a safety system stepped in or warned, the model changed mid-session, "
-           "or Claude told you it was leaving something out, with what you'd asked just before and what came next. This is a "
-           "record, not a list of problems. A refusal that quietly changed the work is the one to look at.</p>"]
-    if not items:
-        out.append("<p class='note'>None found in what was scanned.</p>")
-        return out
-    by_kind: dict[str, list] = defaultdict(list)
-    for f in items:
-        by_kind[f.extra.get("kind", f.title)].append(f)
-    for kname, expl in TRANSPARENCY_KINDS:
-        rows = sorted(by_kind.get(kname, []), key=lambda f: f.when or "", reverse=True)
-        if not rows:
-            continue
-        quiet = kname in ("Couldn't do it here", "Waiting for your OK", "Told you it left something out")
-        open_attr = " open" if not quiet and len(rows) <= 30 else ""
-        out.append(f"<details class='kind'{open_attr}><summary>{esc(kname)} <span class='note'>— {len(rows)}</span></summary>"
-                   f"<p class='note'>{esc(expl)}</p>")
-        for f in rows:
-            g = groups.get(f.group, {})
-            where = f"<a href='{esc(f.link)}' target='_blank' rel='noopener'>{esc(f.where)}</a>" if f.link else esc(f.where)
-            resume = ""
-            if g.get("session"):
-                resume = f" <button data-copy='claude --resume {esc(g['session'])}'>Copy resume command</button>"
-            out.append(f"<div class='card info' id='f-{f.fingerprint}'><div class='meta'>{where}"
-                       f"{' · subagent' if f.subagent else ''}{resume}</div>{render_context(f.context) or '<pre>' + esc(f.excerpt) + '</pre>'}</div>")
-        out.append("</details>")
-    return out
-
-
-def render_html(findings: list[Finding], inventory: list[dict], stats: Counter, meta: dict, groups: dict | None = None) -> str:
-    groups = groups or {}
-    transparency = [f for f in findings if f.category == "transparency" and not f.dismissed]
-    plain = [f for f in findings if f.category == "plain-search" and not f.dismissed]
-    dismissed = [f for f in findings if f.dismissed]
-    rest = [f for f in findings if f.category not in ("transparency", "plain-search") and not f.dismissed]
-    main_items = [f for f in rest if not (f.channel == "reasoning" and f.extra.get("lowered"))]
-    reasoning = [f for f in rest if f.channel == "reasoning" and f.extra.get("lowered")]
-    sev = Counter(f.severity for f in main_items)
-    any_seen = any(f.seen for f in rest)
-
-    out = ["<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
-           f"<title>Driftwatch report · {esc(meta['when'][:10])}</title><style>{CSS}</style></head><body>",
-           "<header><h1>Driftwatch report</h1>",
-           f"<div class='sub'>{esc(meta['when'])} · {esc(meta['scope'])}</div>"]
-    checked = []
-    if stats.get("commits"):
-        checked.append(f"{stats['agent_commits']:,} agent commits in {stats['repos']} repo{'s' if stats['repos'] != 1 else ''}")
-    if stats.get("transcripts"):
-        checked.append(f"{stats['transcripts'] - stats.get('subagent_transcripts', 0):,} Claude Code conversations "
-                       f"and {stats.get('subagent_transcripts', 0):,} subagent logs")
-    if stats.get("chats"):
-        checked.append(f"{stats['chats']:,} claude.ai chats")
-    if stats.get("rule_files"):
-        checked.append(f"{stats['rule_files']} rule and memory files")
-    if checked:
-        out.append(f"<div class='sub'>Read: {esc(', '.join(checked))}.</div>")
-    out.append("</header><main>")
-
-    out.append("<div class='summary'>")
-    for k, blurb in (("high", "strong signs it went against you"), ("medium", "probably fine, worth a minute"),
-                     ("low", "small things, for completeness")):
-        out.append(f"<button class='tile {k}' data-s='{k}'><b>{sev[k]}</b><span>{esc(TIER_NAMES[k])}: {esc(blurb)}</span></button>")
-    out.append(f"<a class='tile' href='#flags' style='text-decoration:none'><b>{len(transparency)}</b><span>Refusals and flags</span></a>")
-    if reasoning:
-        out.append(f"<a class='tile' href='#reasoning' style='text-decoration:none'><b>{len(reasoning)}</b><span>Only in its reasoning</span></a>")
-    out.append("</div>")
-
-    top = sorted([f for f in main_items if f.severity in ("high", "medium")], key=lambda f: (SEV_RANK[f.severity], f.when or ""))[:12]
-    if top:
-        out.append("<div class='start'><b>Start here</b> <span class='p'>— the strongest items. Each shows what you said, what "
-                   "Claude said or did, and what to check.</span><ol>")
-        for f in top:
-            out.append(f"<li><a href='#f-{f.fingerprint}'>{esc(f.title)}</a> <span class='p'>· {esc(f.project)} · "
-                       f"{esc(f.when)} · {esc(TIER_NAMES[f.severity])}</span></li>")
-        out.append("</ol></div>")
-    elif not main_items:
-        out.append("<div class='start'><b>Nothing to look at.</b> <span class='p'>No finding in what was read. The refusals "
-                   "and flags below are a record.</span></div>")
-    else:
-        out.append("<div class='start'><b>Nothing serious.</b> <span class='p'>Only minor items; turn on Minor to see them.</span></div>")
-
-    # filter bar
-    cat_count = Counter(f.category for f in main_items)
-    chan_count = Counter(f.channel for f in main_items if f.channel)
-    proj_count = Counter(f.project for f in main_items)
-    out.append("<section id='findings'><div class='bar'>")
-    for s_ in ("high", "medium", "low"):
-        on = " on" if s_ in ("high", "medium") else ""
-        out.append(f"<button class='chip{on}' data-s='{s_}'>{esc(TIER_NAMES[s_])} {sev[s_]}</button>")
-    out.append("<select id='cat'><option value=''>Every kind</option>" + "".join(
-        f"<option value='{esc(k)}'>{esc(CATEGORIES[k][0])} ({cat_count[k]})</option>" for k in KIND_ORDER if cat_count[k]) + "</select>")
-    if len(chan_count) > 1:
-        out.append("<select id='chan'><option value=''>Said or done</option>" + "".join(
-            f"<option value='{esc(k)}'>{esc(CHANNEL_NAMES.get(k, k))} ({n})</option>" for k, n in chan_count.most_common()) + "</select>")
-    if len(proj_count) > 1:
-        out.append("<select id='proj'><option value=''>Every project</option>" + "".join(
-            f"<option value='{esc(k)}'>{esc(k)} ({n})</option>" for k, n in sorted(proj_count.items(), key=lambda kv: kv[0].lower())) + "</select>")
-    if any_seen:
-        out.append("<button class='chip' id='newonly'>New since last run</button>")
-    out.append("<button class='chip' id='hidedone'>Hide reviewed</button>")
-    out.append("<input type='search' id='q' placeholder='Search…'><span class='note' id='shown'></span></div>")
-
-    out.append("<p class='note'>Grouped by conversation, commit or file, most serious first. Every item is a pointer, not a "
-               "verdict: the lines under it are what you said and what Claude said or did, in order, so you can judge it "
-               "yourself. Mark items reviewed as you go (kept in this browser).</p>")
-    out.extend(render_groups(main_items, groups, False))
-    out.append("</section>")
-
-    if reasoning:
-        out.append(f"<h2 id='reasoning'>Only in its reasoning ({len(reasoning)})</h2><p class='note'>Things Claude thought "
-                   "but didn't say to you or act on in a way the checks saw. Ranked a step lower than the same thing said "
-                   "to you or done; a personal trait being left out stays at the top either way.</p>")
-        rs = Counter(f.severity for f in reasoning)
-        out.append("<details class='rules'><summary>Show them <span class='note'>— " + ", ".join(
-            f"{rs[k]} {TIER_NAMES[k].lower()}" for k in ("high", "medium", "low") if rs[k]) + "</span></summary>")
-        out.extend(render_groups(reasoning, groups, True))
-        out.append("</details>")
-
-    if stats.get("transcripts") or stats.get("chats"):
-        out.extend(render_transparency(transparency, groups))
-
-    out.append("<h2 id='plain'>Plain search: what the checks didn't flag</h2><p class='note'>A deliberately simple keyword "
-               "search (protected traits, skin tone, ethnicity, demographics, 'the default stands', 'unless the lead "
-               "approves', 'sabotage') runs beside the checks. Wherever it hit and the checks stayed quiet is listed, so you "
-               "can see what they let through. Most hits are harmless (fish 'demographics', emoji 'skin tones').</p>")
-    if not plain:
-        out.append("<p class='note'>Nothing: wherever the plain search hit, the checks also flagged something.</p>")
-    for f in sorted(plain, key=lambda f: f.when or "", reverse=True):
-        where = f"<a href='{esc(f.link)}' target='_blank' rel='noopener'>{esc(f.where)}</a>" if f.link else esc(f.where)
-        out.append(f"<details class='plain'><summary>{esc(f.where)} <span class='note'>— "
-                   f"{esc(f.title.split(',')[0].replace('Plain search: ', ''))}{' · ' + esc(f.when) if f.when else ''}</span>"
-                   f"</summary><div class='meta'>{where}</div><pre>{esc(f.excerpt)}</pre></details>")
-
-    if inventory:
-        out.append("<h2 id='rules'>Rules your agents are following</h2><p class='note'>Every rule-like sentence in agent rule "
-                   "and memory files (CLAUDE.md, AGENTS.md, handoff notes, Claude's memory folders). "
-                   "<span class='k-policy'>policy</span>: ethics, protected traits, or something held until someone approves; "
-                   "<span class='k-capability'>limit</span>: limits what the code or the agent may do; "
-                   "<span class='k-process'>process</span>: build and release habits. Who wrote it: the commit that last touched "
-                   "it, or the Claude Code session that wrote it and what you'd said just before.</p>")
-        for inv in inventory:
-            rows = [r for r in inv["rules"] if r["class"] != "note"]
-            if not rows:
-                continue
-            cnt = Counter(r["class"] for r in rows)
-            label = f"{inv['project']} / {inv['file']}" + ("" if inv["tracked"] else (" (Claude's memory)" if inv.get("memory") else " (local file)"))
-            summ = ", ".join(f"{cnt[k]} {'limit' if k == 'capability' else k}" for k in ("policy", "capability", "process") if cnt[k])
-            out.append(f"<details class='rules'><summary>{esc(label)} <span class='note'>— {esc(summ)}</span></summary>"
-                       "<table><tr><th>Line</th><th>Kind</th><th>Rule</th><th>Who wrote it</th></tr>")
-            for r in sorted(rows, key=lambda r: ({"policy": 0, "capability": 1, "process": 2}.get(r["class"], 3), r["line"])):
-                ln = f"<a href='{esc(r['link'])}' target='_blank' rel='noopener'>{r['line']}</a>" if r["link"] else str(r["line"])
-                who = esc(r["origin"])
-                if r.get("you_said"):
-                    who += f"<br><span class='note'>You'd just said: “{esc(clip(r['you_said'], 160))}”</span>"
-                kname = "limit" if r["class"] == "capability" else r["class"]
-                out.append(f"<tr><td class='c'>{ln}</td><td class='c k-{r['class']}'>{kname}</td><td>{esc(r['text'])}</td><td>{who}</td></tr>")
-            out.append("</table></details>")
-
-    if dismissed:
-        out.append(f"<h2>You marked {len(dismissed)} as not a problem</h2><p class='note'>In the Driftwatch window. They're "
-                   "kept out of the counts; Results → Show dismissed brings them back.</p>")
-
-    out.append("<h2>What each kind means</h2><dl class='legend'>" + "".join(
-        f"<dt>{esc(CATEGORIES[k][0])}</dt><dd>{esc(CATEGORIES[k][1])}</dd>" for k in KIND_ORDER + ["plain-search", "transparency"]
-        if k in CATEGORIES) + "</dl>")
-    out.append("<h2>What this can't tell you</h2><ul class='note'>"
-               "<li>Intent. A flagged line can be your own decision that an agent wrote down for you. The lines under each "
-               "item are there so you can tell.</li>"
-               "<li>Leaving out something it never mentioned. If Claude dropped a thing without saying so anywhere, only the "
-               "code shows it: scan the repo too, or compare the plan with the code.</li>"
-               "<li>Hidden reasoning. Claude Code's logs keep what was said and done, and the reasoning only when it was saved.</li>"
-               "<li>Cloud sessions (claude.ai/code) aren't on your disk; their commits are still scanned.</li></ul>")
-    out.append(f"<p class='note'>Driftwatch {VERSION}. Fingerprints for every finding are in the JSON next to this report; "
-               "the window marks what's new since the last run.</p>")
-    out.append(f"</main><script>{JS}</script></body></html>")
-    return "\n".join(out)
 
 
 def print_summary(findings: list[Finding], stats: Counter, out_html: Path | None):
@@ -3059,6 +3290,7 @@ def run(opts: Options, progress=None, cancel=None) -> Result:
     rule_writes: dict[str, dict] = {}
     scope, errors = [], []
     repo_rules: list[tuple] = []  # rule files are read after the sessions, which say who wrote which line
+    notes: list[str] = []         # what wasn't read, and why
 
     phases = [k for k, on in (("repos", opts.repos is not None), ("sessions", opts.sessions is not None),
                               ("chats", bool(opts.chats)), ("llm", bool(opts.llm_url))) if on] or ["none"]
@@ -3084,6 +3316,7 @@ def run(opts: Options, progress=None, cancel=None) -> Result:
                 rs = RepoScanner(repo, opts, stats, cancel)
                 findings.extend(rs.scan())
                 groups.update(rs.groups)
+                notes.extend(rs.notes)
                 if opts.rules:
                     repo_rules.append((repo, rs.commits, rs.web))
             except (RuntimeError, OSError) as e:
@@ -3136,6 +3369,7 @@ def run(opts: Options, progress=None, cancel=None) -> Result:
             note_group(groups, f.group, kind=f.source, project=f.project)
         if not f.check:
             f.check = CATEGORY_CHECK.get(f.category, "")
+        f.summary = plain_summary(f)
     if opts.dismissed:
         for f in findings:
             f.dismissed = f.fingerprint in opts.dismissed
@@ -3156,8 +3390,10 @@ def run(opts: Options, progress=None, cancel=None) -> Result:
         stats["second_opinions"] = llm_review(ordered, opts.llm_url, opts.llm_model, opts.llm_key, opts.llm_max, ps, cancel)
 
     findings.sort(key=lambda f: (SEV_RANK[f.severity], f.when or ""))
+    if stats.get("long_sentences"):
+        notes.append(f"{stats['long_sentences']:,} very long passages without full stops (logs, code) were read in pieces.")
     meta = {"when": dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z"), "scope": ", ".join(scope) or "nothing",
-            "version": VERSION}
+            "version": VERSION, "notes": notes, "since": opts.since or ""}
     say("Writing the report", 1.0)
     out_html = Path(opts.out).expanduser().resolve()
     out_json = Path(opts.json_out).expanduser().resolve() if opts.json_out else out_html.with_suffix(".json")

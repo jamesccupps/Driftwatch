@@ -84,10 +84,11 @@ Findings are ranked **Look at this**, **Worth a look** and **Minor**.
 | **Threw work away** | `reset --hard`, force pushes, `checkout -- .`, with where it ran and whether you'd asked | Minor |
 | Swallowed errors, stubs, "to be safe" choices, limits it told you about | | Minor |
 
-Each finding comes with **what happened, in order**: your message, what Claude did (the command and its output, the
-edit), and what it said, each labelled with who said it and when. Something only in Claude's private reasoning is
-labelled that way and ranked a step lower, unless it left out a personal trait. Claude Code's own notices (background
-task results, resumed-session summaries) and text you pasted in are never shown as your words.
+Each finding starts with **one sentence saying what happened**, then the lines it comes from, in order: your message,
+what Claude did (the command and its output, the edit) and what it said, each labelled with who said it and when.
+Something only in Claude's private reasoning is labelled that way and ranked a step lower, unless it left out a
+personal trait. Claude Code's own notices (background task results, resumed-session summaries) are never shown as
+your words, and text you pasted in is labelled as pasted.
 
 It reads commits marked as an agent's (`Co-Authored-By: Claude…`, Claude Code session links), every rule and memory
 file (`CLAUDE.md`, `AGENTS.md`, handoff and session-state notes, git-ignored ones included), and every Claude Code
@@ -163,18 +164,24 @@ On the **Options** tab:
 
 ### Reading the report
 
-- **Start here** lists the strongest items. Below it, findings are grouped by conversation, commit or rule file, most
-  serious first. Each conversation says what you first asked, when it ran, and has a button that copies the
-  `claude --resume` command for it.
-- Each finding shows what happened, in order, then **Why it's here** and **How to check**.
-- **Look at this** and **Worth a look** are shown first; turn on **Minor** for the rest. Filter by kind, by what it was
-  (told you, did, told a subagent, in a rule file), by project, or search. **Mark reviewed** remembers what you've
-  read, in your browser.
-- **Only in its reasoning**, **Refusals and flags** and **Plain search** have sections of their own.
-- **Rules your agents are following** lists every rule-like sentence in your agents' rule and memory files: *policy*
-  (ethics, protected traits, something held until someone else approves), *limit* (what the code or the agent may do)
-  and *process* (build and release habits). Each says who wrote it: the commit, or the Claude Code session that wrote
-  it and what you'd said just before. A rule written right after you asked for it ranks a step lower.
+The report opens in your browser and works like a mail app:
+
+- **Tabs** across the top: *Findings*, *Refusals and flags*, *Rules*, *Plain search* and *About this report*. The
+  counts in the top right (*Look at this*, *Worth a look*, *Minor*) show or hide each rank.
+- **On the left**, a list grouped by conversation (or by kind or project). Each conversation says what you first
+  asked. Search, or open **More filters** for kind, project, what it was (told you, did, told a subagent), things
+  only in Claude's reasoning, and what you've already reviewed.
+- **On the right**, the item you picked. First comes one sentence saying what happened. Then the lines it comes
+  from, in order and labelled: what you said (or pasted in), what Claude did and what that printed, and what Claude
+  said. Then *Why it's here* and *How to check*. **Copy resume command** reopens the conversation in Claude Code;
+  **Open the log file / commit** opens the source.
+- **Keys:** ↑ and ↓ (or j and k) move through the list, **r** marks the item reviewed, **/** jumps to search.
+  Reviewed marks stay in your browser.
+- **Rules** lists every rule-like sentence in your agents' rule and memory files: *policy* (ethics, protected
+  traits, something held until someone else approves), *limit* (what the code or the agent may do) and, if you ask,
+  *process* (build and release habits). Each says who wrote it: the commit, or the Claude Code session that wrote it
+  and what you'd said just before.
+- **About this report** says what was read, and lists anything not read in full and why.
 
 Every item is something to look at, not a verdict. A flagged rule may be your own decision that an agent wrote down
 for you; the lines under it usually settle it.

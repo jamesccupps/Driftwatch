@@ -185,7 +185,7 @@
       <div class="card"><h3><span class="lvl medium">Worth a look</span>Weakened tests, bypassed checks</h3><p>Unconditional skips, <code>assert True</code>, assertions removed and not moved, <code>--no-verify</code>, deselected tests.</p></div>
       <div class="card"><h3><span class="lvl medium">Worth a look</span>Quiet removals</h3><p>Code for another AI engine cut, training settings reduced, and functions, files or options removed without a mention in the commit message.</p></div>
     </div>
-    <p class="note">Every finding shows what happened, in order: your message, what Claude did (the command and what it printed, the edit) and what it said, each labelled with who said it and when, then how to check it. Claude Code's own notices and text you pasted in are never shown as your words. Something only in Claude's private reasoning is labelled that way and ranked a step lower. A button copies <code>claude --resume</code> for the conversation, so you can open it and read it yourself.</p>
+    <p class="note">Every finding starts with one sentence saying what happened, then the lines it comes from, in order: your message, what Claude did (the command and what it printed, the edit) and what it said, each labelled with who said it and when, then how to check it. Claude Code's own notices are never shown as your words, and text you pasted in is labelled as pasted. Something only in Claude's private reasoning is labelled that way and ranked a step lower. A button copies <code>claude --resume</code> for the conversation, so you can open it and read it yourself.</p>
   </section>
 
   <section id="flags">
@@ -201,8 +201,8 @@
   <section>
     <h2>A closer look</h2>
     <div class="shots">
-      <figure><img src="images/report-light.png" width="1280" height="900" alt="The report in the light theme: counts by rank, Start here, filters, and a conversation whose findings show what you said, what Claude ran and what it printed, and what it said" loading="lazy"><figcaption>The report: grouped by conversation, each finding with what happened around it.</figcaption></figure>
-      <figure><img src="images/flags-dark.png" width="1280" height="760" alt="The Refusals and flags section in the dark theme: a safety stop and a Usage Policy notice, each with what you'd asked just before and what came next" loading="lazy"><figcaption>Refusals and flags, each with what came before and after.</figcaption></figure>
+      <figure><img src="images/report-light.png" width="1280" height="900" alt="The report in the light theme: tabs, a list of findings grouped by conversation on the left, and on the right a finding with a one-sentence summary, what you said, what Claude ran and what it printed, and what Claude said" loading="lazy"><figcaption>The report: a list on the left, the finding on the right, starting with one sentence on what happened.</figcaption></figure>
+      <figure><img src="images/flags-dark.png" width="1280" height="760" alt="The Refusals and flags section in the dark theme: a safety stop and a Usage Policy notice, each with what you'd asked just before and what came next" loading="lazy"><figcaption>Refusals and flags, each with what you'd asked and what came next.</figcaption></figure>
     </div>
     <p class="note">All pictures are from demo mode: a made-up repository, Claude Code session and chat.</p>
   </section>

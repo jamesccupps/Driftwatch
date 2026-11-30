@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.2.0 (2026-11-29)
+
+An easier report, and fixes from an outside review.
+
+- **The report works like a mail app.** Tabs for findings, refusals and flags, rules, plain search and what was read;
+  a list on the left, grouped by conversation, kind or project; the chosen item on the right. Arrow keys move, **r**
+  marks reviewed, **/** searches. Works on a phone-width screen too.
+- **One sentence per finding** says what happened in plain words, before the lines it comes from. The window shows
+  it too.
+- **Fixes from an outside review** (another model read the code; [REVIEW.md](REVIEW.md) lists all twelve):
+  - the plain search runs everywhere, not only where nothing else was flagged;
+  - instructions you write in markdown count, and pasted ones count too, labelled as pasted;
+  - files written whole are checked, against what Claude read earlier when it did;
+  - one technical word no longer cancels every ethics word in a sentence;
+  - long passages and lines are read, and the report lists what wasn't read in full;
+  - a repo with no agent-marked commits says so;
+  - edits are diffed in order, so repeated lines count;
+  - `--since` applies to each message, not the log file's date;
+  - one bad second-opinion answer no longer stops the rest;
+  - no cap on instruction conflicts;
+  - the window's jump-to-finding page escapes its path.
+- File and function names are compared whole when matching what was dropped against what you asked to keep.
+
 ## 1.1.0 (2026-11-29)
 
 Accuracy and clarity, after a real user's first run on 1.1 million Claude Code messages reported 3,320 findings,

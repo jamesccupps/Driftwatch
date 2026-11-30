@@ -367,6 +367,7 @@ class App:
         self.detail.grid(row=0, column=0, sticky="nsew")
         dsb.grid(row=0, column=1, sticky="ns")
         self.detail.tag_configure("h", font=(self.fam, 11, "bold"))
+        self.detail.tag_configure("lead", font=(self.fam, 11), spacing3=2)
         self.detail.tag_configure("sub", foreground="#6b6b66")
         self.detail.tag_configure("b", font=(self.fam, 10, "bold"))
         self.detail.tag_configure("mono", font=mono)
@@ -452,6 +453,8 @@ class App:
         kind = dw.CATEGORIES.get(f.category, ("",))[0]
         chan = dw.CHANNEL_NAMES.get(f.channel, "")
         t.insert("end", " · ".join(x for x in (kind, chan, "subagent" if f.subagent else "", f.where) if x) + "\n\n", "sub")
+        if f.summary:
+            t.insert("end", f.summary + "\n\n", "lead")
         if f.context:
             for c in f.context:
                 who = c.get("who", "note")
@@ -489,9 +492,10 @@ class App:
         # Windows drops the #part when it opens a file link, so go through a small page that jumps to it.
         jump = reports_dir() / "open-finding.html"
         try:
+            js = json.dumps(target).replace("</", "<\\/")  # a folder name can't close the script
             jump.write_text("<!DOCTYPE html><meta charset='utf-8'><title>Driftwatch</title>"
-                            f"<script>location.replace({json.dumps(target)})</script>"
-                            f"<a href='{target}'>Open the finding</a>", encoding="utf-8")
+                            f"<script>location.replace({js})</script>"
+                            f"<a href='{dw.esc(target)}'>Open the finding</a>", encoding="utf-8")
             webbrowser.open(jump.as_uri())
         except OSError:
             webbrowser.open(target)

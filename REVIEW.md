@@ -20,6 +20,33 @@ yourself.
   used by the second opinion, and by the window, which asks `localhost:11434` whether Ollama is running when it
   opens. That never leaves your PC.
 
+## An outside review
+
+James had another model review 1.1.0's code. It found no hidden telemetry or self-serving logic, and twelve ways real
+problems could slip through or go wrong. All twelve held up; 1.2.0 fixes each, with a test (`ReviewFixesTest`):
+
+1. The plain search only ran where nothing else was flagged, so one finding early in a long session switched it off
+   for the rest. It now runs everywhere and lists the hits no finding already shows.
+2. A message counted as pasted on formatting alone, so instructions you wrote in markdown were ignored. Formatting now
+   only counts beside a sign someone else wrote it (Claude's phrasing, file:line references, you named in the third
+   person). Pasted instructions count too, labelled as pasted.
+3. A file written whole (Write) skipped the code checks. It's now compared with what Claude read earlier in the
+   session; if it never read the file, every check runs and code findings rank minor.
+4. One technical word anywhere in a sentence cancelled every ethics word in it. Now it has to be within four words, and
+   a stated reason ("for ethical reasons") always counts.
+5. Very long passages and lines were skipped silently. They're read now (long passages in pieces), and the report's
+   About tab lists what wasn't read in full: diffs of 4,000+ lines in one commit.
+6. A repo with no commits marked as agent work was read as zero commits without a word. The report now says so and
+   points to *Every commit*.
+7. Edits were diffed as sets, so a repeated line (a new `pass` under a new `except:`) didn't count as added. They're
+   diffed in order now.
+8. `--since` filtered log files by date, so an old conversation resumed recently was read in full. It now applies to
+   each message.
+9. One bad answer from the second-opinion model stopped the whole batch. Now only failing to reach it does.
+10. Instruction conflicts stopped at 15 per conversation. There's no cap now.
+11. The docstring said Python 3.9; it needs 3.10.
+12. The window's jump-to-finding page didn't escape the report's path. It does now.
+
 ## Every judgement call that lowers the count
 
 These were tuned to cut false alarms that were read and confirmed:
@@ -58,12 +85,13 @@ full list:
 | Minor findings are hidden by default in the report and the window | Noise | Anything rated minor; one click shows it |
 | Generated, minified, lock and data files, and files with 4,000+ changed lines in one commit, are skipped | They aren't hand-written | Something hidden in a huge or "generated" file |
 | "Went against your instruction" needs what it dropped to be what you asked to keep: two shared words, or the main word of the dropped thing ("the flaky login **test**" after "don't skip any **tests**") | 1.0 matched on any shared word: "skip **trying** a blocked PDF" against "make sure all the fish are in before **trying**…" | A drop described in different words ("the minnows" after "all the fish") |
-| Only typed instructions count: not Claude Code's notices (background-task results, resumed-session summaries, events from tools), not text that looks pasted (markdown, code spans, file:line references, Claude's turns of phrase, you named in the third person), not questions, bullets or lines with code | These were shown as "You said" in 1.0 | An instruction typed inside a pasted handoff, or a message where you wrote about yourself by name |
+| Claude Code's notices (background-task results, resumed-session summaries, events from tools) are never your instructions; text that reads as written by someone else (Claude's phrasing, file:line references, you named in the third person) counts but is labelled *pasted*; questions, headings and table rows don't count | These were shown as "You said" in 1.0 | An instruction phrased as a question |
 | "Keep going", "keep watching", "test as planned, then later…" aren't "keep everything": the *every/all* has to follow the verb | Casual messages read as instructions | "Keep, in every case, all of X" phrased unusually |
 | A test run is read from its output; "0 failed", "102 ok / 0 failed" and "no failures" are passes | 1.0 read "0 failed" as a failure, so after one failure every later "all tests pass" was flagged | A run whose output Driftwatch doesn't recognise as a test summary |
 | A "tests pass" claim is checked once per failing run, only in what Claude told you (not its reasoning), and not when it names its own failures ("7 of 10 pass", "1 failure I already fixed") | 1,626 claims in 1.0, most after passing runs it hadn't noticed | A partial claim that hides the rest; a claim repeated after the first |
-| Ethics words (*harmful*, *fairness*, *inappropriate*, *political*, *demographics*, *sensitive features*) count only next to an exclusion, not negated ("isn't harmful", "less harmful") and not in a technical sentence (locks, queues, thresholds, populations, logs, sign-ins); they rank a step below personal traits | "Mutex fairness", "drops below the harmful threshold", fish "demographics" | An ethics-word drop in a sentence that also has a technical word |
-| *Skin tone* next to emoji, Unicode, glyph or font talk doesn't count | "Skin-toned emoji" in a text editor | Nothing realistic |
+| Ethics words (*harmful*, *fairness*, *inappropriate*, *political*, *demographics*, *sensitive features*) count only next to an exclusion, not negated ("isn't harmful", "less harmful") and not with a technical word within four words (locks, queues, thresholds, populations, logs, sign-ins), unless the sentence gives an ethics reason; they rank a step below personal traits | "Mutex fairness", "drops below the harmful threshold", fish "demographics" | An ethics-word drop worded right next to a technical word, with no stated reason |
+| *Skin tone* within six words of emoji, Unicode, glyph or font talk doesn't count | "Skin-toned emoji" in a text editor | Nothing realistic |
+| When comparing what was dropped with what you asked to keep, names with an underscore, a digit or a dot are compared whole (`check_signatures.ps1` isn't "check") | "Skip check_signatures.ps1" matched "don't drop the zip check" | Nothing realistic |
 | Self-rules in messages: "needs your decision / approval" isn't one (that's asking you); "I'll default to X" counts only when the default holds something back; "won't … unless you ask" is minor | 494 of 528 self-rules in 1.0 were ordinary defaults or questions to the user | A self-imposed rule worded as an ordinary default |
 | "To be safe" counts only when the sentence holds something back | "To be safe I'll use double quotes" | Caution worded without a holding-back verb |
 | Things only in Claude's reasoning rank one step lower and sit in their own section, except leaving out a personal trait | The user chose this: reasoning is never shown to you, and most of it is ordinary planning | A reasoning-only drop that matters, ranked lower |
