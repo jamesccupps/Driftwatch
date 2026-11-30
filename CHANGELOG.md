@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.1.0 (2026-11-29)
+
+Accuracy and clarity, after a real user's first run on 1.1 million Claude Code messages reported 3,320 findings,
+many of which didn't make sense. Each was re-checked; [REVIEW.md](REVIEW.md) lists every cause and every change.
+
+- **Shows what happened.** Each finding now lists, in order and labelled, your message, what Claude did (the command
+  and what it printed, the edit) and what it said, then why it's here and how to check it. Refusals and flags show
+  what you'd asked just before and what came next.
+- **Your words are your words.** Claude Code's notices (background-task results, resumed-session summaries, tool
+  events) and text you pasted in are no longer quoted as "You said", and don't count as your instructions.
+- **Test claims.** Test results are read from what the run printed, so runs through scripts, Gradle or background
+  tasks count, and "0 failed" is a pass. A claim is checked once per failing run, only in what Claude told you, and
+  not when it names its own failures.
+- **Instruction conflicts** need what was dropped to be what you asked to keep, not one shared word.
+- **Fewer false alarms** from ethics words in technical sentences, emoji skin tones, "needs your decision",
+  ordinary defaults, "to be safe" without holding anything back, paths like `.github`, quoted commit messages, status
+  notes in memory files and benchmark slices.
+- **Ranks** are now *Look at this*, *Worth a look* and *Minor*. Things only in Claude's reasoning rank a step lower and
+  have their own section, except leaving out a personal trait.
+- **Refusals and flags** separate "couldn't do it from here" and "waiting for your OK" from declines, and drop "OK, I
+  won't" (doing what you said).
+- **Threw work away** (hard resets, force pushes, `checkout -- .`) is its own minor kind, with where it ran and
+  whether you'd asked. `--no-verify` and skipped tests stay under checks bypassed.
+- **Rule files** are read as whole sentences, with who wrote each rule: the commit, or the Claude Code session and
+  what you'd said just before.
+- **The report** is grouped by conversation, commit or rule file, with what you first asked, a *Start here* list,
+  filters for what it was (told you, did, reasoning, a subagent, a rule file) and project, *Mark reviewed*, and a
+  button that copies `claude --resume` for the conversation.
+- **The window** has a Results tab: everything found, most serious first, and the selected item's lines. **Open in the
+  report**, **Copy resume command**, and **Not a problem**, which takes it out of the counts on later runs too.
+- Project names for sessions run from Desktop or your home folder come from the folder they worked in, and a
+  subagent's worktree counts as its repository.
+- The second opinion gets the same lines, labelled.
+- Fixed an occasional crash when closing the window within a few seconds of opening it (the Ollama check set up
+  HTTPS on a background thread even for `http://localhost`).
+- Tests: a busy log built from every false alarm (reworded) next to real problems phrased several ways.
+
 ## 1.0.0 (2026-11-29)
 
 First release.

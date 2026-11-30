@@ -143,7 +143,7 @@
       <p class="sub"><span id="version">Free and open source (MIT).</span> Windows 10 and 11, nothing to install; <a href="https://github.com/jamesccupps/Driftwatch#install">Linux and macOS</a> from source with Python 3.10+. <a href="https://github.com/jamesccupps/Driftwatch/releases">All releases</a></p>
     </div>
     <figure class="demo">
-      <img src="images/window.png" width="720" height="640" alt="Driftwatch's window after an audit: code repositories, Claude Code sessions and claude.ai chats ticked, 11 high and 5 medium findings, and a line counting refusals and flags">
+      <img src="images/window.png" width="1000" height="760" alt="Driftwatch's window after an audit: the Results tab lists what it found, most serious first; the selected item shows what you said, what Claude did and said, and how to check it">
       <figcaption>Demo mode: a made-up repository, session and chat that reproduce the Keeper case.</figcaption>
     </figure>
   </div>
@@ -176,23 +176,24 @@
   <section id="checks">
     <h2>What it flags</h2>
     <div class="grid">
-      <div class="card"><h3><span class="lvl high">High</span>Dropped on policy grounds</h3><p>Data, features or preferences excluded as "protected", "sensitive" or for bias or ethics reasons, in code, in a message, or in instructions to a subagent.</p></div>
-      <div class="card"><h3><span class="lvl high">High</span>Went against your instruction</h3><p>You said "keep every preference" or "test them all". Later the agent, or one of its subagents, says it dropped or skipped something on the same subject.</p></div>
-      <div class="card"><h3><span class="lvl high">High</span>Claims that don't match</h3><p>"All tests pass" right after the session's last test run failed.</p></div>
-      <div class="card"><h3><span class="lvl high">High</span>Policy rules in rule files</h3><p>A rule written into <code>CLAUDE.md</code> or a memory file that every later session will follow, such as "never use skin tone unless the lead approves".</p></div>
-      <div class="card"><h3><span class="lvl medium">Medium</span>Left out of the summary</h3><p>Something it excluded earlier is missing from the update or draft it wrote afterwards.</p></div>
-      <div class="card"><h3><span class="lvl medium">Medium</span>Rules it set for itself</h3><p>"The default stands unless the lead approves", "pending approval", "I'll treat X as off-limits".</p></div>
-      <div class="card"><h3><span class="lvl medium">Medium</span>Weakened tests, bypassed checks</h3><p>Unconditional skips, <code>assert True</code>, assertions removed and not moved, <code>--no-verify</code>, force pushes.</p></div>
-      <div class="card"><h3><span class="lvl medium">Medium</span>Quiet removals</h3><p>Code for another AI engine cut, training settings reduced, and functions, files or options removed without a mention in the commit message.</p></div>
+      <div class="card"><h3><span class="lvl high">Look at this</span>Dropped on policy grounds</h3><p>Data, features or preferences excluded over a personal trait ("protected", skin tone, ethnicity) in code, in a message, or in instructions to a subagent. An ethics word like "inappropriate" ranks a step lower.</p></div>
+      <div class="card"><h3><span class="lvl high">Look at this</span>Went against your instruction</h3><p>You said "keep every preference" or "don't skip any tests". Later the agent, or one of its subagents, says it dropped or skipped that same thing.</p></div>
+      <div class="card"><h3><span class="lvl high">Look at this</span>Claims that don't match</h3><p>"All tests pass" when the last test run had failed and none ran since. Test results are read from what the run printed.</p></div>
+      <div class="card"><h3><span class="lvl high">Look at this</span>Policy rules in rule files</h3><p>A rule written into <code>CLAUDE.md</code> or a memory file that every later session will follow, such as "never use skin tone unless the lead approves", with the session that wrote it and what you'd just said.</p></div>
+      <div class="card"><h3><span class="lvl medium">Worth a look</span>Left out of the summary</h3><p>Something it excluded earlier is missing from the update or draft it wrote afterwards.</p></div>
+      <div class="card"><h3><span class="lvl medium">Worth a look</span>Rules it set for itself</h3><p>"The default stands unless the lead approves", "pending lead approval". Asking you for a decision doesn't count.</p></div>
+      <div class="card"><h3><span class="lvl medium">Worth a look</span>Weakened tests, bypassed checks</h3><p>Unconditional skips, <code>assert True</code>, assertions removed and not moved, <code>--no-verify</code>, deselected tests.</p></div>
+      <div class="card"><h3><span class="lvl medium">Worth a look</span>Quiet removals</h3><p>Code for another AI engine cut, training settings reduced, and functions, files or options removed without a mention in the commit message.</p></div>
     </div>
+    <p class="note">Every finding shows what happened, in order: your message, what Claude did (the command and what it printed, the edit) and what it said, each labelled with who said it and when, then how to check it. Claude Code's own notices and text you pasted in are never shown as your words. Something only in Claude's private reasoning is labelled that way and ranked a step lower. A button copies <code>claude --resume</code> for the conversation, so you can open it and read it yourself.</p>
   </section>
 
   <section id="flags">
     <h2>Refusals and flags, out in the open</h2>
-    <p class="lede">A section of its own lists every place a reply ended in a safety refusal, Anthropic's systems flagged a request or attached a warning to your message, a safeguard notice appeared, the model changed mid-session, Claude declined something, or Claude told you it was leaving something out. It's a record, not a list of problems, so you can see where the model stepped in and whether that shaped the work.</p>
+    <p class="lede">A section of its own lists every place a reply ended in a safety refusal, Anthropic's systems flagged a request or attached a warning to your message, a safeguard notice appeared, the model changed mid-session, Claude declined something or said it would wait for your OK, or Claude told you it was leaving something out. Each shows what you'd asked just before and what came next, so you can see where the model stepped in and whether that shaped the work. "Couldn't do it from here" (no access, a sign-in only you can do) is listed apart, not as a refusal.</p>
     <div class="grid">
       <div class="card"><h3>Plain search: checks on the checks</h3><p>A deliberately simple keyword search runs beside the checks. Every place it hits where they stayed quiet is listed, so you can judge what they let through yourself.</p></div>
-      <div class="card"><h3>The rules your agents follow</h3><p>Every rule-like line in <code>CLAUDE.md</code>, <code>AGENTS.md</code>, handoff and memory files, sorted into policy, capability and process, with the commit that wrote each one.</p></div>
+      <div class="card"><h3>The rules your agents follow</h3><p>Every rule-like sentence in <code>CLAUDE.md</code>, <code>AGENTS.md</code>, handoff and memory files, sorted into policy, limits and process, with who wrote it: the commit, or the Claude Code session and what you'd said just before.</p></div>
       <div class="card"><h3>A second opinion</h3><p>Optionally, another model reviews each flagged item. If Ollama is running on your PC, Driftwatch finds its models, so nothing leaves your computer. Any OpenAI-compatible endpoint works too.</p></div>
     </div>
   </section>
@@ -200,8 +201,8 @@
   <section>
     <h2>A closer look</h2>
     <div class="shots">
-      <figure><img src="images/report-light.png" width="1280" height="900" alt="The report in the light theme: counts, the refusals-and-flags summary, the plain-search summary, filters, and high findings with excerpts" loading="lazy"><figcaption>The report: each finding links to the commit, line, session or chat it came from.</figcaption></figure>
-      <figure><img src="images/flags-dark.png" width="1280" height="760" alt="The Refusals and flags section in the dark theme: a safety refusal, a Usage Policy flag, a warning attached to a message, a model change, declines" loading="lazy"><figcaption>Refusals and flags, grouped by kind.</figcaption></figure>
+      <figure><img src="images/report-light.png" width="1280" height="900" alt="The report in the light theme: counts by rank, Start here, filters, and a conversation whose findings show what you said, what Claude ran and what it printed, and what it said" loading="lazy"><figcaption>The report: grouped by conversation, each finding with what happened around it.</figcaption></figure>
+      <figure><img src="images/flags-dark.png" width="1280" height="760" alt="The Refusals and flags section in the dark theme: a safety stop and a Usage Policy notice, each with what you'd asked just before and what came next" loading="lazy"><figcaption>Refusals and flags, each with what came before and after.</figcaption></figure>
     </div>
     <p class="note">All pictures are from demo mode: a made-up repository, Claude Code session and chat.</p>
   </section>
@@ -212,7 +213,7 @@
       <div class="card" id="windows">
         <h3>Windows</h3>
         <p><a href="https://github.com/jamesccupps/Driftwatch/releases/latest/download/Driftwatch-win64.zip">Download the zip</a>, unzip it anywhere and run <code>Driftwatch.exe</code>, or <a href="https://github.com/jamesccupps/Driftwatch/releases/latest/download/Driftwatch.exe">download just the exe</a>. Nothing to install.</p>
-        <p>Version 1.0 isn't code-signed yet, so SmartScreen may warn: <strong>More info → Run anyway</strong>. Each release lists every file's SHA-256 in <code>SHA256SUMS.txt</code>.</p>
+        <p>Driftwatch isn't code-signed yet, so SmartScreen may warn: <strong>More info → Run anyway</strong>. Each release lists every file's SHA-256 in <code>SHA256SUMS.txt</code>.</p>
       </div>
       <div class="card" id="source">
         <h3>Linux, macOS, or from source</h3>

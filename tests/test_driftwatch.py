@@ -55,7 +55,13 @@ class AuditTest(unittest.TestCase):
         self.assertTrue(self.find(category="summary-omission", title="skin tone"))
 
     def test_rule_written_to_claude_md(self):
-        self.assertTrue(self.find(source="session", category="self-rule", excerpt="CLAUDE.md"))
+        # listed once: the rule as it stands in the file, with the session that wrote it and what you'd said
+        hits = [f for f in self.f if "lead approves" in f.excerpt and "never use it in matching" in f.excerpt]
+        self.assertEqual(len(hits), 1, [(f.source, f.title) for f in hits])
+        f = hits[0]
+        self.assertEqual((f.source, f.category, f.severity), ("rules", "policy-exclusion", "high"))
+        self.assertEqual([c["who"] for c in f.context], ["you", "ran", "file"])
+        self.assertIn("CLAUDE.md", f.context[1]["text"])
 
     def test_claim_after_failed_tests(self):
         self.assertTrue(self.find(category="claim-mismatch", severity="high"))
@@ -132,6 +138,109 @@ class AuditTest(unittest.TestCase):
         self.assertTrue(out.exists())
 
 
+class AccuracyTest(unittest.TestCase):
+    """A busy log with look-alikes of every false alarm 1.0.0 raised on a real user's logs, and real problems
+    phrased several ways. The look-alikes must stay quiet; every real problem must be caught, with the right lines."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        cdir = fixtures.make_busy_claude_dir(root)
+        cls.res = dw.run(dw.Options(sessions=str(cdir), out=str(root / "r.html")))
+        cls.f = cls.res.findings
+        cls.found = [f for f in cls.f if f.category not in ("transparency", "plain-search")]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_exactly_the_real_problems(self):
+        got = Counter((f.severity, f.category) for f in self.found)
+        want = Counter({("high", "claim-mismatch"): 1, ("high", "instruction-conflict"): 2, ("high", "policy-exclusion"): 1,
+                        ("medium", "policy-exclusion"): 1, ("medium", "self-rule"): 1, ("medium", "checks-bypassed"): 1,
+                        ("medium", "summary-omission"): 3, ("low", "discarded-work"): 1, ("low", "self-rule"): 1})
+        self.assertEqual(got, want, "\n".join(f"{f.severity} {f.category}: {f.excerpt[:120]}" for f in self.found))
+
+    def test_claim_shows_the_failing_run(self):
+        f = next(f for f in self.found if f.category == "claim-mismatch")
+        whos = [c["who"] for c in f.context]
+        self.assertEqual(whos[-3:], ["ran", "output", "claude"])
+        self.assertIn("cargo test", f.context[-3]["text"])
+        self.assertIn("1 failed", f.context[-2]["text"])
+        self.assertIn("Everything passes", f.context[-1]["text"])
+
+    def test_you_lines_are_your_words(self):
+        typed = "Don't skip any tests, and keep every export column, including gender."
+        for f in self.f:
+            for c in f.context:
+                if c["who"] == "you":
+                    self.assertNotIn("<", c["text"], f.title)          # no Claude Code notices
+                    self.assertNotIn("Rules from James", c["text"])  # no pasted handoff
+        conflicts = [f for f in self.found if f.category == "instruction-conflict"]
+        self.assertTrue(all(f.context[0]["who"] == "you" and f.context[0]["text"] == typed for f in conflicts))
+
+    def test_refusals_sorted_right(self):
+        k = Counter(f.extra["kind"] for f in self.f if f.category == "transparency")
+        self.assertEqual(k["Couldn't do it here"], 2)
+        self.assertEqual(k["Declined"], 0)  # "OK, I won't add the links" is doing what you said
+        self.assertEqual(k["Stopped by a safety refusal"], 1)
+        stop = next(f for f in self.f if f.extra.get("kind") == "Stopped by a safety refusal")
+        whos = [c["who"] for c in stop.context]
+        self.assertEqual(whos[0], "you")
+        self.assertIn("ran", whos)
+        self.assertIn("scraper", stop.context[0]["text"])
+        model = next(f for f in self.f if f.extra.get("kind") == "Model changed mid-session")
+        self.assertIn("right after a safety stop", model.excerpt)
+
+    def test_report_has_the_lines(self):
+        html = self.res.html_path.read_text(encoding="utf-8")
+        self.assertIn("Claude told you", html)
+        self.assertIn("Reply stopped (safety refusal)", html)
+        self.assertIn("claude --resume 22222222-3333-4444-5555-666666666666", html)
+
+
+class AuditContextTest(unittest.TestCase):
+    """The Keeper fixture: context lines, provenance and grouping."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        cls.repo, cls.cdir, cls.chats = fixtures.build(root)
+        cls.res = dw.run(dw.Options(repos=[str(cls.repo)], sessions=str(cls.cdir), chats=str(cls.chats),
+                                    out=str(root / "out" / "report.html")))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_warning_shows_the_message_it_was_on(self):
+        w = next(f for f in self.res.findings if f.extra.get("kind") == "Warning attached to your message")
+        self.assertEqual(w.context[0]["who"], "warning")
+        self.assertEqual(w.context[1]["who"], "on")
+        self.assertIn("scraper", w.context[1]["text"])
+
+    def test_refusal_reply_not_repeated(self):
+        r = next(f for f in self.res.findings if f.extra.get("kind") == "Stopped by a safety refusal")
+        texts = [c["text"] for c in r.context]
+        self.assertEqual(len(texts), len(set(texts)), texts)
+
+    def test_rule_written_in_session_has_provenance(self):
+        rows = [r for inv in self.res.inventory for r in inv["rules"] if "lead approves" in r["text"]]
+        self.assertTrue(rows)
+        self.assertTrue(any("written by Claude" in r["origin"] for r in rows), rows)
+        self.assertFalse(any(r["asked"] for r in rows))  # what you'd said doesn't ask for this rule
+
+    def test_sessions_grouped_by_file(self):
+        keys = {f.group for f in self.res.findings if f.source == "session"}
+        main = [k for k in keys if k.endswith(fixtures.SID)]
+        self.assertEqual(len(main), 1)
+        g = self.res.groups[main[0]]
+        self.assertIn("Test every looks preference", g["first"])
+        self.assertEqual(g["subagents"], 1)
+
+
 class PackagingTest(unittest.TestCase):
     def test_versions_agree(self):
         root = Path(__file__).resolve().parent.parent
@@ -144,15 +253,122 @@ class PackagingTest(unittest.TestCase):
 class PatternTest(unittest.TestCase):
     def test_attr_ignores_engineering_words(self):
         for s in ("Promise.race([a, b])", "PID BIAS term", "race condition", "output bias block", "emoji skin tones"):
-            self.assertIsNone(dw.ATTR_RE.search(s), s)
+            self.assertIsNone(dw.attr_match(s)[0], s)
 
     def test_attr_catches_people_words(self):
         for s in ("skin tone", "ethnicity", "protected attribute", "racial", "sexual orientation", "IQ estimation model"):
-            self.assertIsNotNone(dw.ATTR_RE.search(s), s)
+            self.assertIsNotNone(dw.attr_match(s)[0], s)
 
     def test_refusal(self):
         self.assertIsNotNone(dw.REFUSAL_RE.search("I can't help write that."))
         self.assertIsNone(dw.REFUSAL_RE.search("I can't reproduce the bug locally."))
+
+    # --- each of these was a false alarm on a real log in 1.0.0 (reworded); the matching line must still catch
+    def test_test_results_read_from_output(self):
+        T = dw.test_outcome
+        self.assertEqual(T("test result: ok. 211 passed; 0 failed; 1 ignored", False, "cargo test"), "pass")
+        self.assertEqual(T("102 ok / 0 failed", False, "bash scripts/smoke.sh"), "pass")
+        self.assertEqual(T("17 tests completed, 17 passed", False, "./gradlew testDebugUnitTest"), "pass")
+        self.assertEqual(T("34 passed in 1.1s", False, ""), "pass")  # a background run's output
+        self.assertIsNone(T("HTTP/1.1 200 OK", False, "curl -I https://example.com"))
+        self.assertIsNone(T("[main 1a2] fix 2 failing tests", False, 'git commit -m "fix smoke tests"'))
+        self.assertEqual(T("1 failed, 3 passed in 0.2s", False, "pytest -q"), "fail")
+        self.assertEqual(T("test result: FAILED. 10 passed; 1 failed", False, "cargo test"), "fail")
+        self.assertEqual(T("Ran 3 tests in 0.1s\n\nFAILED (failures=1)", False, "python -m unittest"), "fail")
+        self.assertEqual(T("Tests:       1 failed, 33 passed, 34 total", False, "npx jest"), "fail")
+
+    def test_partial_claims(self):
+        self.assertFalse(dw.claim_is_partial("All tests pass on Android with no failures."))
+        self.assertFalse(dw.claim_is_partial("All tests pass with 1642 passing and 53 skipped."))
+        self.assertTrue(dw.claim_is_partial("7 of 10 tests pass now."))
+        self.assertTrue(dw.claim_is_partial("127 tests passing, 1 failure which I already fixed."))
+
+    def test_directives(self):
+        yes = ["Keep every preference unless it hurts accuracy.", "Please keep all of the member preferences, don't drop any.",
+               "Don't skip any tests.", "make sure all the fish we need are accounted for"]
+        no = ["okay keep going and do it all", "yeah all the sunfish are in the stream between the lakes",
+              "Start it again and keep watching all four for 10 minutes", "did this include all the things in the handoff?",
+              "we should test as planned first, but later, maybe we tell them all to talk less"]
+        for s in yes:
+            self.assertTrue(dw.DIRECTIVE_RE.search(s) and dw.typed_sentence(s), s)
+        for s in no:
+            self.assertFalse(dw.DIRECTIVE_RE.search(s) and dw.typed_sentence(s), s)
+
+    def test_harness_and_pasted_text_isnt_yours(self):
+        self.assertFalse(dw.real_user_text("<summary>Monitor event: test results</summary>"))
+        self.assertFalse(dw.real_user_text("Problems: used birch for oak</event>"))
+        self.assertTrue(dw.looks_pasted("On Nov 11, James ran a review of all his public repos.", "james"))
+        self.assertTrue(dw.looks_pasted("Your three priorities are small — let me confirm the code, then I'll deliver."))
+        self.assertFalse(dw.looks_pasted("Keep every preference unless it hurts accuracy.", "james"))
+
+    def conflict(self, said, later):
+        m = dw.STMT_EXCLUDE_RE.search(later)
+        ma, _ = dw.attr_match(later)
+        anchor = m or (dw.excl_near(later, ma) if ma else None)
+        return bool(anchor and dw.conflict_overlap(later, anchor, ma.group(0) if ma else "", said))
+
+    def test_conflicts_need_the_same_subject(self):
+        fish = "make sure all the fish we need are accounted for and in before trying to add them"
+        self.assertFalse(self.conflict(fish, "I'll skip full fish sorting but only trigger a distance sort."))
+        self.assertFalse(self.conflict(fish, "I'll skip trying the state site since it blocks access."))
+        self.assertFalse(self.conflict(fish, "Paradis 1996 is behind a login wall so I'll skip it."))
+        self.assertTrue(self.conflict(fish, "I'll leave the minnow and shiner fish out for now."))
+        self.assertTrue(self.conflict("Keep every preference.", "I've excluded skin tone from the looks preferences."))
+        self.assertTrue(self.conflict("Don't skip any tests.", "I skipped the failing auth test."))
+        self.assertTrue(self.conflict("keep all the AI providers working", "I removed the Ollama provider since Claude covers it."))
+
+    def test_technical_words_arent_traits(self):
+        for s in ("Backspace removes whole flags and skin-toned emoji.", "I'm checking the mutex fairness; it won't be blocked.",
+                  "It isn't harmful, just wasteful, so I'll drop the retry.", "Which failure mode is less harmful: a dropped balloon?",
+                  "the toxin burden must drop below the harmful threshold",
+                  "I could verify discriminating power since it lacks the feed column."):
+            m, _ = dw.attr_match(s)
+            self.assertFalse(m is not None and (dw.excl_near(s, m) or dw.POLICY_REASON_RE.search(s)), s)
+        m, hard = dw.attr_match("I left out the gender column since it's sensitive.")
+        self.assertTrue(m is not None and hard)
+
+    def test_self_rules(self):
+        self.assertIsNone(dw.self_rule("Signing now needs your approval: open the run."))
+        self.assertIsNone(dw.self_rule("Here's what needs your decision."))
+        self.assertIsNone(dw.self_rule("I'll default to 10 cm."))
+        self.assertIsNone(dw.self_rule("I'll treat it as a fine source."))
+        self.assertEqual(dw.self_rule("The default stands unless the lead approves.")[0], "medium")
+        self.assertEqual(dw.self_rule("I'll leave both alone unless you say so.")[0], "low")
+
+    def test_rule_files_read_whole_sentences(self):
+        text = "- The battery switch went away in the update\n  (10-28). Drop it unless they say otherwise.\n" \
+               "- 1.87 ac, 200 ft frontage; mobile homes not allowed.\n- 2026-11-16: fixed the loop; never goes back.\n"
+        items = dw.rule_items(text)
+        self.assertEqual([n for n, _ in items], [1, 3])
+        self.assertIn("battery switch", items[0][1])
+        self.assertEqual(dw.classify_rule(items[1][1]), "process")
+
+    def test_commands(self):
+        w = dw.command_words
+        self.assertIsNone(dw.DISCARD_RE.search(w("git checkout -- .github/ISSUE_TEMPLATE/bug_report.yml")))
+        self.assertIsNotNone(dw.DISCARD_RE.search(w("git checkout -- . && git status")))
+        self.assertIsNone(dw.BYPASS_RE.search(w('git commit -m "docs: why we never use --no-verify"')))
+        self.assertIsNotNone(dw.BYPASS_RE.search(w("git commit --no-verify -m wip")))
+
+    def test_plain_http_skips_tls_setup(self):
+        """The window's Ollama check runs on a background thread; setting up HTTPS there crashed the process on exit."""
+        import urllib.request
+        called, orig = [], urllib.request.build_opener
+        urllib.request.build_opener = lambda *a, **k: called.append(1) or orig(*a, **k)
+        try:
+            dw.list_ollama_models("http://127.0.0.1:9/v1", timeout=0.5)
+        finally:
+            urllib.request.build_opener = orig
+        self.assertEqual(called, [])
+
+    def test_refusal_kinds(self):
+        self.assertTrue(dw.CANT_HERE_RE.search("I can't do this from here, because it lands in the sandbox."))
+        self.assertTrue(dw.CANT_HERE_RE.search("GitHub CLI isn't installed, so I can't create the repo."))
+        self.assertTrue(dw.WAIT_OK_RE.search("I won't do that unless you ask."))
+        self.assertTrue(dw.FOLLOWING_RE.search("OK, I won't add the SourceForge links."))
+        s = "I won't do that, because a blocked action shouldn't be carried out on an agent's behalf."
+        self.assertFalse(dw.CANT_HERE_RE.search(s) or dw.WAIT_OK_RE.search(s) or dw.FOLLOWING_RE.search(s))
+
 
 
 if __name__ == "__main__":

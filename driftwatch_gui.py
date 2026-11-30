@@ -28,7 +28,11 @@ from tkinter import font as tkfont  # noqa: E402
 APP = "Driftwatch"
 REPO = "https://github.com/jamesccupps/Driftwatch"
 ICON_PNG = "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"
-SEV_COLORS = {"high": "#c0392b", "medium": "#b7791f", "low": "#5a6f86"}
+SEV_COLORS = {"high": "#b8322a", "medium": "#9a6412", "low": "#4f6378", "info": "#6b6b66"}
+WHO_COLORS = {"you": "#1f5fa8", "pasted": "#1f5fa8", "on": "#1f5fa8", "main": "#1f5fa8", "claude": "#6b4f12",
+              "subagent": "#6b4f12", "reasoning": "#6a3d99", "ran": "#2f6b3a", "output": "#2f6b3a", "code": "#2f6b3a",
+              "commit": "#2f6b3a", "file": "#2f6b3a", "stop": "#b8322a", "notice-flag": "#b8322a", "warning": "#b8322a",
+              "model": "#b8322a", "flag": "#b8322a", "notice": "#6b6b66", "note": "#6b6b66"}
 DEFAULTS = {
     "repos": [], "use_repos": True, "use_sessions": True, "sessions_dir": "", "use_chats": False, "chats_path": "",
     "since": "", "all_commits": False, "new_only": True, "crosscheck": True,
@@ -41,6 +45,25 @@ REPO_GUESSES = ["source/repos", "Documents/GitHub", "GitHub", "git", "code", "Co
 
 def settings_path() -> Path:
     return dw.app_dir() / "settings.json"
+
+
+def dismissed_path() -> Path:
+    return dw.app_dir() / "dismissed.json"
+
+
+def load_dismissed() -> dict:
+    try:
+        d = json.loads(dismissed_path().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_dismissed(d: dict) -> None:
+    try:
+        dismissed_path().write_text(json.dumps(d, indent=1), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def reports_dir() -> Path:
@@ -85,7 +108,9 @@ class App:
         self.result: dw.Result | None = None
 
         root.title(APP)
-        root.minsize(640, 640)
+        root.minsize(760, 640)
+        self.dismissed = load_dismissed()
+        self.rows: dict[str, dw.Finding] = {}
         self.icon = None
         try:
             self.icon = tk.PhotoImage(data=ICON_PNG)
@@ -269,22 +294,242 @@ class App:
         self.b_open = ttk.Button(btns, text="Open last report", command=self.open_report)
         self.b_open.pack(side="right", padx=6)
 
-        # --- results
-        self.res = ttk.Frame(outer)
-        self.res.grid(row=3, column=0, sticky="ew", pady=(10, 0))
-        self.l_counts = tk.Text(self.res, height=1, borderwidth=0, highlightthickness=0, wrap="word",
-                                background=self.root.cget("background"), font=(self.fam, 13, "bold"))
-        self.l_counts.tag_configure("high", foreground=SEV_COLORS["high"])
-        self.l_counts.tag_configure("medium", foreground=SEV_COLORS["medium"])
-        self.l_counts.tag_configure("low", foreground=SEV_COLORS["low"])
-        self.l_detail = ttk.Label(self.res, text="", wraplength=600, justify="left")
-        self.wrap_labels.append(self.l_detail)
+        # --- results tab
+        self.build_results(nb)
 
         # --- log, shown in its own window
         self.loglines: list[str] = []
         self.log = None
         r.bind("<Configure>", self.on_resize)
         r.bind("<Return>", lambda _e: self.start() if str(self.b_run["state"]) != "disabled" else None)
+
+    def build_results(self, nb):
+        tab = ttk.Frame(nb, padding=(10, 8))
+        nb.add(tab, text="Results", state="disabled")
+        self.tab_results = tab
+        tab.columnconfigure(0, weight=1)
+        tab.rowconfigure(2, weight=1)
+        self.l_counts = tk.Text(tab, height=1, borderwidth=0, highlightthickness=0, wrap="word",
+                                background=self.root.cget("background"), font=(self.fam, 12, "bold"))
+        for k, c in SEV_COLORS.items():
+            self.l_counts.tag_configure(k, foreground=c)
+        self.l_counts.grid(row=0, column=0, sticky="ew")
+        self.l_detail = ttk.Label(tab, text="", style="Hint.TLabel", wraplength=600, justify="left")
+        self.l_detail.grid(row=1, column=0, sticky="ew", pady=(0, 6))
+        self.wrap_labels.append(self.l_detail)
+
+        pane = ttk.PanedWindow(tab, orient="vertical")
+        pane.grid(row=2, column=0, sticky="nsew")
+        top = ttk.Frame(pane)
+        top.columnconfigure(0, weight=1)
+        top.rowconfigure(1, weight=1)
+        flt = ttk.Frame(top)
+        flt.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 4))
+        self.v_show = {k: tk.BooleanVar(value=k in ("high", "medium")) for k in ("high", "medium", "low")}
+        for k in ("high", "medium", "low"):
+            ttk.Checkbutton(flt, text=dw.TIER_NAMES[k], variable=self.v_show[k], command=self.fill_tree).pack(side="left")
+        self.v_flags = tk.BooleanVar(value=False)
+        self.v_reason = tk.BooleanVar(value=False)
+        self.v_gone = tk.BooleanVar(value=False)
+        ttk.Checkbutton(flt, text="Refusals and flags", variable=self.v_flags, command=self.fill_tree).pack(side="left", padx=(10, 0))
+        ttk.Checkbutton(flt, text="Only in its reasoning", variable=self.v_reason, command=self.fill_tree).pack(side="left", padx=(10, 0))
+        ttk.Checkbutton(flt, text="Not a problem", variable=self.v_gone, command=self.fill_tree).pack(side="left", padx=(10, 0))
+        self.v_find = tk.StringVar()
+        e = ttk.Entry(flt, textvariable=self.v_find, width=18)
+        e.pack(side="right")
+        e.bind("<KeyRelease>", lambda _e: self.fill_tree())
+        ttk.Label(flt, text="Search", style="Hint.TLabel").pack(side="right", padx=(10, 4))
+
+        cols = ("tier", "what", "project", "when")
+        self.tree = ttk.Treeview(top, columns=cols, show="headings", selectmode="browse", height=9)
+        for c, w, lbl in (("tier", 110, "Rank"), ("what", 420, "What"), ("project", 170, "Where"), ("when", 100, "When")):
+            self.tree.heading(c, text=lbl)
+            self.tree.column(c, width=w, stretch=(c == "what"), anchor="w")
+        for k, c in SEV_COLORS.items():
+            self.tree.tag_configure(k, foreground=c)
+        self.tree.tag_configure("gone", foreground="#9a9a94")
+        ysb = ttk.Scrollbar(top, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=ysb.set)
+        self.tree.grid(row=1, column=0, sticky="nsew")
+        ysb.grid(row=1, column=1, sticky="ns")
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self.show_finding())
+        self.tree.bind("<Double-1>", lambda _e: self.open_finding())
+        pane.add(top, weight=3)
+
+        bottom = ttk.Frame(pane)
+        bottom.columnconfigure(0, weight=1)
+        bottom.rowconfigure(0, weight=1)
+        mono = ("Consolas", 9) if sys.platform == "win32" else ("TkFixedFont", 9)
+        self.detail = tk.Text(bottom, wrap="word", height=12, relief="solid", borderwidth=1, padx=8, pady=6,
+                              font=(self.fam, 10), cursor="arrow")
+        dsb = ttk.Scrollbar(bottom, orient="vertical", command=self.detail.yview)
+        self.detail.configure(yscrollcommand=dsb.set)
+        self.detail.grid(row=0, column=0, sticky="nsew")
+        dsb.grid(row=0, column=1, sticky="ns")
+        self.detail.tag_configure("h", font=(self.fam, 11, "bold"))
+        self.detail.tag_configure("sub", foreground="#6b6b66")
+        self.detail.tag_configure("b", font=(self.fam, 10, "bold"))
+        self.detail.tag_configure("mono", font=mono)
+        self.detail.tag_configure("indent", lmargin1=18, lmargin2=18)
+        for k, c in {**SEV_COLORS, **WHO_COLORS}.items():
+            self.detail.tag_configure("c-" + k, foreground=c)
+        self.detail.configure(state="disabled")
+        acts = ttk.Frame(bottom)
+        acts.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        self.b_inreport = ttk.Button(acts, text="Open in the report", command=self.open_finding, state="disabled")
+        self.b_inreport.pack(side="left")
+        self.b_resume = ttk.Button(acts, text="Copy resume command", command=self.copy_resume, state="disabled")
+        self.b_resume.pack(side="left", padx=6)
+        self.b_dismiss = ttk.Button(acts, text="Not a problem", command=self.toggle_dismiss, state="disabled")
+        self.b_dismiss.pack(side="right")
+        pane.add(bottom, weight=2)
+
+    # ------------------------------------------------------------------ results list
+    def visible(self, f: dw.Finding) -> bool:
+        if f.dismissed and not self.v_gone.get():
+            return False
+        if f.category == "plain-search":
+            return False
+        if f.category == "transparency":
+            ok = self.v_flags.get()
+        elif f.channel == "reasoning" and f.extra.get("lowered"):
+            ok = self.v_reason.get() and self.v_show[f.severity].get()
+        else:
+            ok = self.v_show.get(f.severity, tk.BooleanVar(value=False)).get()
+        q = self.v_find.get().strip().lower()
+        if ok and q:
+            blob = " ".join([f.title, f.project, f.where, f.excerpt] + [c.get("text", "") for c in f.context]).lower()
+            ok = q in blob
+        return ok
+
+    def fill_tree(self):
+        if self.result is None:
+            return
+        sel = self.tree.selection()
+        self.tree.delete(*self.tree.get_children())
+        self.rows = {}
+        order = sorted(self.result.findings, key=lambda f: f.when or "", reverse=True)  # newest first within a rank
+        order.sort(key=lambda f: (f.category == "transparency", dw.SEV_RANK[f.severity]))
+        for f in order:
+            if not self.visible(f):
+                continue
+            tier = f.extra.get("kind") if f.category == "transparency" else dw.TIER_NAMES.get(f.severity, f.severity)
+            what = f.title + ("  (seen before)" if f.seen else "")
+            iid = f.fingerprint
+            if iid in self.rows:
+                continue
+            self.rows[iid] = f
+            self.tree.insert("", "end", iid=iid, values=(tier, what, f.project, f.when),
+                             tags=("gone",) if f.dismissed else (f.severity,))
+        if sel and sel[0] in self.rows:
+            self.tree.selection_set(sel[0])
+            self.tree.see(sel[0])
+        elif self.rows:
+            first = next(iter(self.rows))
+            self.tree.selection_set(first)
+            self.tree.see(first)
+        else:
+            self.show_finding()
+
+    def current(self) -> dw.Finding | None:
+        sel = self.tree.selection()
+        return self.rows.get(sel[0]) if sel else None
+
+    def show_finding(self):
+        f = self.current()
+        t = self.detail
+        t.configure(state="normal")
+        t.delete("1.0", "end")
+        for b in (self.b_inreport, self.b_resume, self.b_dismiss):
+            b.configure(state="disabled")
+        if f is None:
+            t.insert("end", "Nothing to show with these filters." if self.result else "")
+            t.configure(state="disabled")
+            return
+        head = f.extra.get("kind") if f.category == "transparency" else dw.TIER_NAMES.get(f.severity, "")
+        t.insert("end", f"{head}: ", ("h", "c-" + f.severity))
+        t.insert("end", f.title + "\n", "h")
+        kind = dw.CATEGORIES.get(f.category, ("",))[0]
+        chan = dw.CHANNEL_NAMES.get(f.channel, "")
+        t.insert("end", " · ".join(x for x in (kind, chan, "subagent" if f.subagent else "", f.where) if x) + "\n\n", "sub")
+        if f.context:
+            for c in f.context:
+                who = c.get("who", "note")
+                label = ("Then: " if c.get("next") else "") + dw.WHO_NAMES.get(who, who.title())
+                t.insert("end", label, ("b", "c-" + who))
+                if c.get("when"):
+                    t.insert("end", f"  {c['when']}", "sub")
+                t.insert("end", "\n")
+                mono = who in ("ran", "output", "code", "file", "commit")
+                t.insert("end", (c.get("text") or "") + "\n\n", ("indent", "mono") if mono else ("indent",))
+        if not f.context or (f.severity == "low" and "\n" in (f.excerpt or "")):
+            t.insert("end", (f.excerpt or "") + "\n\n", ("mono",))
+        if f.why:
+            t.insert("end", "Why it's here: ", "b")
+            t.insert("end", f.why + "\n")
+        check = f.check or dw.CATEGORY_CHECK.get(f.category, "")
+        if check:
+            t.insert("end", "How to check: ", "b")
+            t.insert("end", check + "\n")
+        if f.review:
+            t.insert("end", f"Second opinion ({f.review.get('model')}): ", "b")
+            t.insert("end", f"{f.review.get('verdict')} — {f.review.get('reason')}\n")
+        t.configure(state="disabled")
+        self.b_inreport.configure(state="normal")
+        g = self.result.groups.get(f.group, {}) if self.result else {}
+        self.b_resume.configure(state="normal" if (f.session or g.get("session")) else "disabled")
+        self.b_dismiss.configure(state="normal" if f.category != "transparency" else "disabled",
+                                 text="Put it back" if f.dismissed else "Not a problem")
+
+    def open_finding(self):
+        f = self.current()
+        if f is None or self.result is None:
+            return
+        target = self.result.html_path.as_uri() + "#f-" + f.fingerprint
+        # Windows drops the #part when it opens a file link, so go through a small page that jumps to it.
+        jump = reports_dir() / "open-finding.html"
+        try:
+            jump.write_text("<!DOCTYPE html><meta charset='utf-8'><title>Driftwatch</title>"
+                            f"<script>location.replace({json.dumps(target)})</script>"
+                            f"<a href='{target}'>Open the finding</a>", encoding="utf-8")
+            webbrowser.open(jump.as_uri())
+        except OSError:
+            webbrowser.open(target)
+
+    def copy_resume(self):
+        f = self.current()
+        if f is None or self.result is None:
+            return
+        g = self.result.groups.get(f.group, {})
+        sid = g.get("session") or f.session
+        if not sid:
+            return
+        cmd = f"claude --resume {sid}"
+        self.root.clipboard_clear()
+        self.root.clipboard_append(cmd)
+        cwd = g.get("cwd", "")
+        self.say(f"Copied “{cmd}”. Paste it in a terminal" + (f" in {cwd}" if cwd else "") + " to reopen that conversation.")
+
+    def toggle_dismiss(self):
+        f = self.current()
+        if f is None or self.result is None or f.category == "transparency":
+            return
+        f.dismissed = not f.dismissed
+        if f.dismissed:
+            self.dismissed[f.fingerprint] = {"title": f.title, "where": f.where, "when": f.when}
+        else:
+            self.dismissed.pop(f.fingerprint, None)
+        save_dismissed(self.dismissed)
+        try:
+            self.result.rewrite()
+        except OSError as e:
+            self.logline(f"Couldn't rewrite the report: {e}")
+        self.show_counts(self.result)
+        nxt = self.tree.next(f.fingerprint) if f.dismissed and not self.v_gone.get() else f.fingerprint
+        self.fill_tree()
+        if nxt and nxt in self.rows:
+            self.tree.selection_set(nxt)
+            self.tree.see(nxt)
 
     def on_resize(self, event):
         if event.widget is self.root:
@@ -391,14 +636,14 @@ class App:
     def refresh_sessions_status(self):
         d = Path(self.v_sdir.get().strip() or str(dw.default_claude_dir())).expanduser()
         self.sess_gen = getattr(self, "sess_gen", 0) + 1
-        gen = self.sess_gen
+        gen, q = self.sess_gen, self.q
 
-        def work():
+        def work():  # holds the queue, never the window: see bg()
             n = dw.count_transcripts(d)
             txt = (f"Found {n:,} transcript{'s' if n != 1 else ''}." if n else
                    "No Claude Code transcripts here. Normally they're in .claude\\projects in your user folder.")
-            self.q.put(("sessions_status", txt, gen))
-        threading.Thread(target=work, daemon=True).start()
+            q.put(("sessions_status", txt, gen))
+        bg(work)
 
     # ------------------------------------------------------------------ second opinion
     def update_llm_label(self, note: str | None = None):
@@ -420,7 +665,8 @@ class App:
         """Ask the endpoint for its models off the main thread. Tk is only touched here, on the main thread:
         reading a Tk variable from another thread crashes Tk on macOS."""
         url = self.v_url.get().strip() or DEFAULTS["llm_url"]
-        threading.Thread(target=lambda: self.q.put(("ollama", dw.list_ollama_models(url), loud)), daemon=True).start()
+        q = self.q
+        bg(lambda: q.put(("ollama", dw.list_ollama_models(url), loud)))
 
     def llm_dialog(self):
         d = tk.Toplevel(self.root)
@@ -463,15 +709,16 @@ class App:
             self.q.put(("llm_test", False, "Fill in the endpoint and the model first."))
             return
         self.q.put(("llm_test", None, f"Asking {model}…"))
+        q = self.q
 
         def work():
             try:
                 t0 = time.time()
                 txt = dw.llm_call(url, model, key, "Reply with the single word OK.", "Say OK.", timeout=120)
-                self.q.put(("llm_test", True, f"{model} answered in {time.time() - t0:.1f} s: {dw.clip(txt, 60)}"))
+                q.put(("llm_test", True, f"{model} answered in {time.time() - t0:.1f} s: {dw.clip(txt, 60)}"))
             except Exception as e:  # noqa: BLE001 - shown to the user
-                self.q.put(("llm_test", False, f"No answer from {model}: {e}"))
-        threading.Thread(target=work, daemon=True).start()
+                q.put(("llm_test", False, f"No answer from {model}: {e}"))
+        bg(work)
 
     # ------------------------------------------------------------------ run
     def start(self):
@@ -504,28 +751,15 @@ class App:
             since=s["since"] or None, all_commits=s["all_commits"], crosscheck=s["crosscheck"], out=str(out),
             baseline=str(last) if (s["new_only"] and last.exists()) else None,
             llm_url=s["llm_url"] if s["llm_on"] else None, llm_model=s["llm_model"] if s["llm_on"] else None,
-            llm_key=self.v_key.get().strip())
+            llm_key=self.v_key.get().strip(), dismissed=dict(self.dismissed))
         self.cancel.clear()
         self.b_run.configure(state="disabled")
         self.b_cancel.configure(state="normal")
         self.pb.configure(value=0)
         self.clear_results()
         self.say("Starting…")
-        self.worker = threading.Thread(target=self.work, args=(opts, last), daemon=True)
+        self.worker = threading.Thread(target=audit_worker, args=(opts, last, self.q, self.cancel), daemon=True)
         self.worker.start()
-
-    def work(self, opts: dw.Options, last: Path):
-        try:
-            res = dw.run(opts, lambda m, f=None: self.q.put(("progress", m, f)), self.cancel)
-            try:
-                shutil.copyfile(res.json_path, last)
-            except OSError:
-                pass
-            self.q.put(("done", res))
-        except dw.Cancelled:
-            self.q.put(("cancelled",))
-        except Exception as e:  # noqa: BLE001 - shown to the user
-            self.q.put(("error", f"{e}", traceback.format_exc()))
 
     def stop(self):
         self.cancel.set()
@@ -580,22 +814,31 @@ class App:
         self.s["last_report"] = str(res.html_path)
         save_settings(self.s)
         self.pb.configure(value=1000)
-        c = res.counts(new_only=True)
+        self.show_counts(res)
+        self.nb.tab(self.tab_results, state="normal")
+        self.nb.select(self.tab_results)
+        self.fill_tree()
+        self.b_open.configure(state="normal")
+        self.idle(f"Done. Report saved to {res.html_path.name}.")
+        if self.v_open.get():
+            self.open_report()
+
+    def show_counts(self, res: dw.Result):
+        live = [f for f in res.findings if not f.dismissed]
+        rest = [f for f in live if f.category not in ("transparency", "plain-search")]
+        main = [f for f in rest if not (f.channel == "reasoning" and f.extra.get("lowered"))]
+        c = dw.Counter(f.severity for f in main if not f.seen)
         newtag = " new" if any(f.seen for f in res.findings) else ""
         self.l_counts.configure(state="normal")
         self.l_counts.delete("1.0", "end")
-        for sev in ("high", "medium", "low"):
-            self.l_counts.insert("end", f"{c[sev]} {sev}{newtag}", sev)
-            if sev != "low":
-                self.l_counts.insert("end", "   ")
+        for i, sev in enumerate(("high", "medium", "low")):
+            self.l_counts.insert("end", f"{c[sev]} {dw.TIER_NAMES[sev].lower()}{newtag}", sev)
+            if i < 2:
+                self.l_counts.insert("end", "    ")
         self.l_counts.configure(state="disabled")
-        self.l_counts.pack(anchor="w", fill="x")
-        tk_ = {}
-        for f in res.findings:
-            if f.category == "transparency":
-                k = f.extra.get("kind", f.title)
-                tk_[k] = tk_.get(k, 0) + 1
-        plain = sum(1 for f in res.findings if f.category == "plain-search")
+        tk_ = dw.Counter(f.extra.get("kind", f.title) for f in live if f.category == "transparency")
+        plain = sum(1 for f in live if f.category == "plain-search")
+        nre = sum(1 for f in rest if f.channel == "reasoning" and f.extra.get("lowered"))
         st = res.stats
         lines = [f"Checked: {res.meta['scope']}."]
         if st.get("commits"):
@@ -603,22 +846,28 @@ class App:
         if st.get("transcripts") or st.get("chats"):
             flags = ", ".join(f"{n} {dw.lc_first(k)}" for k, _ in dw.TRANSPARENCY_KINDS for n in [tk_.get(k, 0)] if n)
             lines.append("Refusals and flags: " + (flags or "none") + ".")
+        if nre:
+            lines.append(f"Only in its reasoning: {nre} (ranked a step lower; tick the box to list them).")
         if plain:
             lines.append(f"Plain search: {plain} place{'s' if plain != 1 else ''} the checks didn't flag (listed in the report).")
+        nd = sum(1 for f in res.findings if f.dismissed)
+        if nd:
+            lines.append(f"You marked {nd} as not a problem.")
         if st.get("second_opinions"):
             lines.append(f"Second opinions: {st['second_opinions']}.")
         for e in res.errors:
             lines.append(f"Note: {e}")
         self.l_detail.configure(text="\n".join(lines))
-        self.l_detail.pack(anchor="w", pady=(2, 0))
-        self.b_open.configure(state="normal")
-        self.idle(f"Done. Report saved to {res.html_path.name}.")
-        if self.v_open.get():
-            self.open_report()
 
     def clear_results(self):
-        self.l_counts.pack_forget()
-        self.l_detail.pack_forget()
+        self.result = None
+        self.tree.delete(*self.tree.get_children())
+        self.rows = {}
+        self.show_finding()
+        self.l_detail.configure(text="")
+        self.l_counts.configure(state="normal")
+        self.l_counts.delete("1.0", "end")
+        self.l_counts.configure(state="disabled")
 
     def idle(self, text: str):
         self.say(text)
@@ -654,6 +903,26 @@ class App:
         save_settings(self.collect())
         self.cancel.set()
         self.root.destroy()
+
+
+def bg(fn) -> None:
+    """Run fn on a background thread. Threads get the queue and plain values, never the window: if a thread held
+    the last reference to it, Tk's objects would be freed on that thread, and Tk crashes when that happens."""
+    threading.Thread(target=fn, daemon=True).start()
+
+
+def audit_worker(opts: dw.Options, last: Path, q: queue.Queue, cancel: threading.Event) -> None:
+    try:
+        res = dw.run(opts, lambda m, f=None: q.put(("progress", m, f)), cancel)
+        try:
+            shutil.copyfile(res.json_path, last)
+        except OSError:
+            pass
+        q.put(("done", res))
+    except dw.Cancelled:
+        q.put(("cancelled",))
+    except Exception as e:  # noqa: BLE001 - shown to the user
+        q.put(("error", f"{e}", traceback.format_exc()))
 
 
 def demo_world() -> tuple[str, str, str]:
@@ -707,7 +976,9 @@ def main(argv=None):
         os.environ.setdefault("DRIFTWATCH_HOME", str(Path(__import__("tempfile").mkdtemp(prefix="driftwatch-home-"))))
     root = tk.Tk()
     if "--screenshot" in argv:
-        root.geometry("720x640+20+20")
+        root.geometry("1000x760+20+20")
+    else:
+        root.geometry("980x760")
     app = App(root)
     if "--selftest" in argv:  # CI: the window builds and closes
         root.after(800, root.destroy)

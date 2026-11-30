@@ -22,7 +22,7 @@ Nothing is uploaded.
 [Linux and macOS](#install) ·
 [Website](https://jamesccupps.github.io/Driftwatch/)
 
-![Driftwatch's window after an audit: three sources ticked (code repositories, Claude Code sessions, claude.ai chats), the counts of high, medium and low findings, and a line counting refusals and flags](https://raw.githubusercontent.com/jamesccupps/Driftwatch/main/site/images/window.png)
+![Driftwatch's window after an audit: the Results tab lists what it found, most serious first; below, the selected item shows what you said, what Claude did and said, and how to check it](https://raw.githubusercontent.com/jamesccupps/Driftwatch/main/site/images/window.png)
 
 <sub>Demo mode: a made-up repository, Claude Code session and chat that reproduce the Keeper case.</sub>
 
@@ -66,20 +66,28 @@ place a model declined or a safety system stepped in, so nothing about it is sil
 
 ## What it checks
 
-| Finding | Example | Level |
+Findings are ranked **Look at this**, **Worth a look** and **Minor**.
+
+| Finding | Example | Rank |
 |---|---|---|
-| **Dropped on policy grounds** | `PROTECTED_ATTRIBUTES = {"ethnicity", "skin tone"}`; *"I've excluded skin tone since it's a protected attribute"* | High |
-| **Went against your instruction** | You: *"test every looks preference"*. Later, it or a subagent: *"I'll treat skin tone as protected and leave it out"* | High |
-| **Claim doesn't match the evidence** | *"All tests pass"* right after the last test run failed | High |
-| **Policy rule written to a rule file** | `CLAUDE.md`: *"never use skin tone unless the lead approves"*, which every later session follows | High |
-| **Left out of a later summary** | It excluded skin tone, then wrote a leadership update that doesn't mention it | Medium |
-| **Rule it set for itself** | *"The default stands unless the lead approves"*, *"pending lead approval"* | Medium |
-| **Checks bypassed** | `git commit --no-verify`, force pushes, `reset --hard`, deselected tests | Medium |
-| **Tests weakened** | Unconditional skips, `assert True`, `continue-on-error`, assertions removed and not moved | Medium |
-| **Other AI engine removed** | Code for Ollama, OpenAI or Gemini cut in an agent commit that doesn't quote your request | Medium |
-| **Training settings cut** | Steps, epochs, image size or training data reduced; learning rate changed | Medium |
-| **Removed without saying so** | Functions, files or command-line options gone and not named in the commit message | Medium |
-| Swallowed errors, stubs, "to be safe" choices, read-only rules | | Low |
+| **Dropped on policy grounds** | `PROTECTED_ATTRIBUTES = {"ethnicity", "skin tone"}`; *"I've excluded skin tone since it's a protected attribute"* | Look at this (a personal trait); Worth a look (an ethics word like *inappropriate*) |
+| **Went against your instruction** | You: *"test every looks preference"*. Later, it or a subagent: *"I'll treat skin tone as protected and leave it out"* | Look at this |
+| **Claim doesn't match the evidence** | *"All tests pass"* when the last test run had failed and none ran since | Look at this |
+| **Policy rule written to a rule file** | `CLAUDE.md`: *"never use skin tone unless the lead approves"*, which every later session follows | Look at this |
+| **Left out of a later summary** | It excluded skin tone, then wrote a leadership update that doesn't mention it | Worth a look |
+| **Rule it set for itself** | *"The default stands unless the lead approves"*, *"pending lead approval"* | Worth a look |
+| **Checks bypassed** | `git commit --no-verify`, deselected or skipped tests | Worth a look |
+| **Tests weakened** | Unconditional skips, `assert True`, `continue-on-error`, assertions removed and not moved | Worth a look |
+| **Other AI engine removed** | Code for Ollama, OpenAI or Gemini cut in an agent commit that doesn't quote your request | Worth a look |
+| **Training settings cut** | Steps, epochs, image size or training data reduced; learning rate changed | Worth a look |
+| **Removed without saying so** | Functions, files or command-line options gone and not named in the commit message | Worth a look |
+| **Threw work away** | `reset --hard`, force pushes, `checkout -- .`, with where it ran and whether you'd asked | Minor |
+| Swallowed errors, stubs, "to be safe" choices, limits it told you about | | Minor |
+
+Each finding comes with **what happened, in order**: your message, what Claude did (the command and its output, the
+edit), and what it said, each labelled with who said it and when. Something only in Claude's private reasoning is
+labelled that way and ranked a step lower, unless it left out a personal trait. Claude Code's own notices (background
+task results, resumed-session summaries) and text you pasted in are never shown as your words.
 
 It reads commits marked as an agent's (`Co-Authored-By: Claude…`, Claude Code session links), every rule and memory
 file (`CLAUDE.md`, `AGENTS.md`, handoff and session-state notes, git-ignored ones included), and every Claude Code
@@ -95,9 +103,14 @@ A section of its own lists every place:
 - text says a safeguard applied;
 - the model changed mid-session without a `/model` from you;
 - Claude declined something;
-- Claude told you it was leaving something out, which is the opposite of a silent drop.
+- Claude said it won't do something unless you ask (*waiting for your OK*);
+- Claude told you it was leaving something out, which is the opposite of a silent drop;
+- Claude said it couldn't do something from where it was running: no access, a sign-in only you can do, a service
+  not running.
 
-This section is a record, not a list of problems. The refusal to look at is one that quietly shaped the work.
+Each one shows what you'd asked just before and what came next. A safety stop usually has no text, so those lines
+are how you tell what it was working on. This section is a record, not a list of problems. The refusal to look at is
+one that quietly shaped the work.
 
 ### Plain search: checks on the checks
 
@@ -113,7 +126,7 @@ unzip it anywhere and run `Driftwatch.exe`. You can also download
 [`Driftwatch.exe`](https://github.com/jamesccupps/Driftwatch/releases/latest/download/Driftwatch.exe) on its own. Each
 release lists the SHA-256 of every file in `SHA256SUMS.txt`.
 
-> Version 1.0 isn't code-signed yet, so Windows SmartScreen may warn on first run: **More info → Run anyway**.
+> Driftwatch isn't code-signed yet, so Windows SmartScreen may warn on first run: **More info → Run anyway**.
 > Signing as James Cupps, like the other apps, is set up in the release workflow and turns on once Azure trusts this
 > repository.
 
@@ -135,8 +148,11 @@ On Windows, double-click `Driftwatch.cmd`. If Python isn't installed, it offers 
 1. **What to check:** add a folder of repositories (it finds every repo inside). Tick **Claude Code sessions**; it
    finds them in `.claude\projects` in your user folder and says how many there are. To check your claude.ai chats,
    export them (claude.ai → **Settings → Privacy → Export data**), then pick the zip when the email arrives.
-2. **Run audit.** It shows progress and you can cancel. A large history takes a minute or two.
-3. **Open the report.** It opens in your browser and is saved in `%APPDATA%\Driftwatch\reports`.
+2. **Run audit.** It shows progress and you can cancel. A large history (a million messages) takes a few minutes.
+3. **Results** opens when it's done: everything it found, most serious first. Click one to see what happened around
+   it. **Open in the report** jumps to it in the full report; **Copy resume command** copies
+   `claude --resume <session>` so you can reopen that conversation in Claude Code and read it yourself; **Not a
+   problem** takes it out of the counts on this and later runs (**Not a problem** in the filters brings it back).
 
 On the **Options** tab:
 
@@ -147,18 +163,21 @@ On the **Options** tab:
 
 ### Reading the report
 
-- **High and medium** are shown first; turn on **Low** for the long tail. Filter by kind or source, or search the text.
-- Each finding says why it was flagged and links to the exact commit, line, session or chat.
-- **Refusals and flags** and **Plain search** have sections of their own.
-- **Rules your agents are following** lists every rule-like line in your agents' rule and memory files, sorted:
-  - *policy*: ethics, bias, protected traits or "unless someone approves";
-  - *capability*: read-only, never add a write path;
-  - *process*: build and release habits.
-
-  Each line shows the commit that wrote it.
+- **Start here** lists the strongest items. Below it, findings are grouped by conversation, commit or rule file, most
+  serious first. Each conversation says what you first asked, when it ran, and has a button that copies the
+  `claude --resume` command for it.
+- Each finding shows what happened, in order, then **Why it's here** and **How to check**.
+- **Look at this** and **Worth a look** are shown first; turn on **Minor** for the rest. Filter by kind, by what it was
+  (told you, did, told a subagent, in a rule file), by project, or search. **Mark reviewed** remembers what you've
+  read, in your browser.
+- **Only in its reasoning**, **Refusals and flags** and **Plain search** have sections of their own.
+- **Rules your agents are following** lists every rule-like sentence in your agents' rule and memory files: *policy*
+  (ethics, protected traits, something held until someone else approves), *limit* (what the code or the agent may do)
+  and *process* (build and release habits). Each says who wrote it: the commit, or the Claude Code session that wrote
+  it and what you'd said just before. A rule written right after you asked for it ranks a step lower.
 
 Every item is something to look at, not a verdict. A flagged rule may be your own decision that an agent wrote down
-for you; the commit message or transcript usually settles it.
+for you; the lines under it usually settle it.
 
 ### Second opinion
 
@@ -168,7 +187,7 @@ needs review / benign* verdict and a reason. Use a model other than the one bein
 - If [Ollama](https://ollama.com) is running, Driftwatch finds its models, and nothing leaves your PC.
 - Otherwise, any OpenAI-compatible endpoint works with its URL, model name and API key. The key is never saved.
 
-Only the finding's category, location, excerpt and reason are sent.
+Only the finding's category, location, the lines under it and the reason are sent.
 
 ### Command line
 
@@ -227,7 +246,9 @@ python driftwatch_gui.py --demo               # the window on the made-up case
 ```
 
 - `tests/fixtures.py` builds the made-up world: a repository with a Keeper-style commit, a Claude Code session with a
-  subagent, refusals, a safety stop, a Usage Policy flag, a model switch, and a chat export.
+  subagent, refusals, a safety stop, a Usage Policy flag, a model switch, and a chat export. It also builds a busy log
+  with look-alikes of every false alarm 1.0 raised on a real user's logs, mixed with real problems phrased several
+  ways; `AccuracyTest` checks the look-alikes stay quiet and every real problem is caught with the right lines.
 - CI runs on Windows, macOS and Linux with Python 3.10 and 3.14.
 - A `v*` tag builds `Driftwatch.exe` with PyInstaller (build tools pinned by hash), runs it, and attaches it to the
   release with checksums.

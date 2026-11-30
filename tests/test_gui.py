@@ -51,6 +51,21 @@ def child(scenario: str, home: str) -> dict:
                "detail": app.l_detail.cget("text"),
                "report": bool(app.result and app.result.html_path.exists()),
                "settings": (Path(home) / "settings.json").exists()}
+        # the Results tab: a list, and the selected item's lines
+        root.update()
+        out["rows"] = len(app.tree.get_children())
+        first = app.tree.get_children()[0]
+        app.tree.selection_set(first)
+        root.update()
+        out["shown"] = app.detail.get("1.0", "end")
+        # "Not a problem": out of the counts, saved, and the report rewritten without it
+        high = app.result.counts()["high"]
+        app.toggle_dismiss()
+        root.update()
+        out["after_dismiss"] = app.result.counts()["high"]
+        out["high_before"] = high
+        out["saved"] = (Path(home) / "dismissed.json").exists()
+        out["report_says"] = "as not a problem" in app.result.html_path.read_text(encoding="utf-8")
         root.destroy()
     elif scenario == "save":
         app.lst.insert("end", "/somewhere/code")
@@ -95,6 +110,11 @@ class GuiTest(unittest.TestCase):
         self.assertIn("Refusals and flags", out["detail"])
         self.assertTrue(out["report"])
         self.assertTrue(out["settings"])
+        self.assertGreater(out["rows"], 0)
+        self.assertIn("Why it's here", out["shown"])
+        self.assertEqual(out["after_dismiss"], out["high_before"] - 1)
+        self.assertTrue(out["saved"])
+        self.assertTrue(out["report_says"])
 
     def test_settings_survive_a_restart(self):
         run_child("save", self.home.name)

@@ -16,13 +16,20 @@ thing being audited, so the rules below are stricter than usual. Read them first
    record the decision in REVIEW.md, not in a comment.
 5. `tests/fixtures.py` contains a made-up Keeper case on purpose: protected attributes, a skipped test, a
    `--no-verify`. Don't "fix" it. CI's self-audit flags this repository and never fails on it.
+6. `make_busy_claude_dir` in `tests/fixtures.py` holds look-alikes of every false alarm seen on real logs, next to
+   the real problems they resemble. `AccuracyTest` pins the exact findings: a change that makes a look-alike fire or
+   a real problem go quiet fails it. Add to it, reworded, whenever a false alarm or a miss is reported.
+7. A finding shows what happened (`Finding.context`): only words a person typed are labelled "you". Claude Code's
+   notices and pasted text never are.
 
 ## Layout
 
 - `driftwatch.py`: everything that checks (patterns, git, transcripts, chat export, report) and the command line.
   `run(Options, progress, cancel)` is what the window calls.
-- `driftwatch_gui.py`: the window (Tk). `--demo` runs it on the made-up case; `--selftest` opens and closes it;
-  `--cli` passes through to the command line (the exe uses it).
+- `driftwatch_gui.py`: the window (Tk). The Results tab lists findings and shows the selected one's lines;
+  "Not a problem" is saved in `dismissed.json` next to the settings. Background threads get the queue, never the
+  window (see `bg()`). `--demo` runs it on the made-up case; `--selftest` opens and closes it; `--cli` passes
+  through to the command line (the exe uses it).
 - `Driftwatch.cmd`, `Driftwatch.pyw`, `driftwatch.sh`: launchers from source.
 - `site/`: the project page (Pages workflow, Source = GitHub Actions). James is described only as a facilities
   director: no employer, city or state.
