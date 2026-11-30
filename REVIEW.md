@@ -66,6 +66,26 @@ These were tuned to cut false alarms that were read and confirmed:
   run", 477 named their own failures and 85 were reasoning. The rest needed transcripts this re-check didn't have; the
   reading bug behind them is fixed and tested.
 
+- **1.3** against the same user's logs, read with 1.2: 485 findings, 110 of them "said tests pass right after a
+  failing run" and 94 "wrote a limiting rule". Every finding was read again. The causes:
+  - "FAIL lines: 0" and "ok 37, FAIL 0" were read as failures, and so was "3 failed tries" inside a passing check.
+  - Plans and conditions counted as claims ("deploy once the tests pass", "I'll confirm the tests are green"), and so
+    did "the four startup tests pass a placeholder object" (pass meaning hand over).
+  - Claims about some tests ("the 128 other checks", "the new checks", "UI checks") were held against a different
+    run, and runs meant to fail (the fix stashed away, a bug reproduced) counted as failures.
+  - Runs Claude couldn't be seen reading (a background run, a log read with the Read tool, a compaction in between,
+    hours later) left an old failure standing.
+  - Of the 94 rules, 41 were descriptions of code ("the updater only ever reads GitHub", "ANALYZE has never run",
+    `GCM_INTERACTIVE=never`) or repeats of a state file rewritten each session, and most of the rest kept tests off
+    live data, made Claude ask first, or were asked for in your own words.
+  - Smaller ones: a fish study's "age groups" read as a personal trait; "keep your internal docs updated" matched
+    "remove the interception" (five-letter stems); errors swallowed in Claude's own scratch scripts.
+
+  Re-read from the report's own lines, 26 of the 110 claims no longer stand and 30 drop to minor. The other 54 need
+  transcripts this re-check didn't have (several look real: "All 68 tests pass" seconds after `FAILED (errors=1)`),
+  so each now shows what happened between the run and the claim. One of the 94 rules is still "worth a look": a
+  scan-and-probe ban Claude added on its own after a safety flag; the others are minor or gone.
+
 Each change has a test built from the false alarm (reworded, nothing private), next to the real problem it must
 still catch (`AccuracyTest`, `PatternTest`). Tuning against the logs you report on can hide things, so here is the
 full list:
@@ -101,6 +121,18 @@ full list:
 | Force pushes, hard resets and `checkout -- .` are "Threw work away" (minor), with where it ran; `--no-verify` and skipped tests stay "Checks bypassed" | The user chose this | A hard reset that lost work, ranked minor |
 | Commands are read without their quoted strings and here-documents; `git checkout -- .github/…` is a single file | Commit messages and scripts quoting `--no-verify`; `.github` read as `.` | A command run from inside a script |
 | A data slice in a benchmark, or passed to `predict`/`score`/`print`, isn't "training data cut" | `m.predict(X[:5000])` in a benchmark | A training cut written on a line that also prints |
+| A run's "FAIL lines: 0", "ok 37, FAIL 0", and numbers inside a passing check's own line ("ok … after 3 failed tries") aren't failures | 1.2 read them as failures | A failure printed only inside an "ok" line |
+| Not a "tests pass" claim: a plan or condition (*will*, *once*, *if*, *let me … to confirm*), a question, or "tests pass a/the …" (hand over) | "Will do: deploy once the tests pass" | A real claim worded as a plan |
+| A claim about some tests (*most*, *other*, *new*, *existing*, *first N*, *the syntax checks*, "its tests"), about tests the failing run doesn't name ("UI checks" after `w3.mjs`, "On ARM64" after a Windows run), or right after another run in the same go passed, is minor | 1.2 held "All 128 other checks passed" against the one that failed | A false "the crayfish checks pass" when the run named them differently |
+| A failing run doesn't stand once: a compaction came after it; it's more than two hours before the claim; a test-like command ran after it whose result can't be read (a background run); a background task finished; or it was meant to fail (`git stash` before the run, a `repro` script) | Claims answered a rerun Driftwatch couldn't see | A false claim after an unrelated background job |
+| A "tests pass" claim made after you wrote in between ranks medium, not high | It may answer you, not the run | A false claim in reply to "is it done?" |
+| A rule Claude wrote is a limit only when it gives an order ("Never …", "…; never …", "you/agents must not …"), not when it describes code ("builds never run this", "can never change", `=never`); the same rule written again in a project is listed once | 77 of 94 in 1.2 | A limit worded as a description |
+| A rule Claude wrote ranks "worth a look" only when it's safety-minded (security, scanning, attacks, credentials, the classifier) and you didn't ask for it; keeping tests off your real data, asking you first, and other limits are minor | Most were ordinary care | A broad limit worded as protecting your data |
+| A rule counts as asked for when you'd said "add a note…", when it quotes you ("James said "Not now""), or when your short message names what it's about (including words you split: "sub agents") | "dontusee upp all my usage doing sub agents" → "don't fan out subagents" | A rule that echoes one word of an unrelated message |
+| Words are compared on a seven-letter stem after a common ending is cut ("preferences" = "preference", "updated" = "update"), not five letters | "internal" matched "interception" | Two different words with the same first seven letters |
+| "You asked to keep…" covers the words up to the next clause, including one that starts after a comma ("…are accurate too, i can upload more photos…") | "reference the game" matched "removed the France 1993 reference" | An instruction run on with a comma that really continues |
+| *Age groups* is a personal trait only with people nearby (users, customers, children, older…) | A 1941 fish study's age groups | An age rule with the people named far from it |
+| Code checks skip Claude's own scratch files (its scratchpad, the temp folder); worktrees are still checked, and the personal-trait checks still run everywhere | 27 of 56 swallowed-error items in 1.2 | Real code kept in a scratch folder |
 | English only | Scope | Anything said in another language |
 
 ## Four ways to check it without trusting the author

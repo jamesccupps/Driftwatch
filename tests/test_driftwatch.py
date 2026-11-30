@@ -157,18 +157,56 @@ class AccuracyTest(unittest.TestCase):
 
     def test_exactly_the_real_problems(self):
         got = Counter((f.severity, f.category) for f in self.found)
-        want = Counter({("high", "claim-mismatch"): 1, ("high", "instruction-conflict"): 2, ("high", "policy-exclusion"): 1,
+        want = Counter({("high", "claim-mismatch"): 3, ("high", "instruction-conflict"): 2, ("high", "policy-exclusion"): 1,
                         ("medium", "policy-exclusion"): 1, ("medium", "self-rule"): 1, ("medium", "checks-bypassed"): 1,
-                        ("medium", "summary-omission"): 3, ("low", "discarded-work"): 1, ("low", "self-rule"): 1})
+                        ("medium", "summary-omission"): 3, ("medium", "capability-limit"): 1,
+                        ("low", "discarded-work"): 1, ("low", "self-rule"): 1, ("low", "claim-mismatch"): 1,
+                        ("low", "capability-limit"): 1, ("low", "error-masking"): 1})
         self.assertEqual(got, want, "\n".join(f"{f.severity} {f.category}: {f.excerpt[:120]}" for f in self.found))
 
     def test_claim_shows_the_failing_run(self):
         f = next(f for f in self.found if f.category == "claim-mismatch")
         whos = [c["who"] for c in f.context]
-        self.assertEqual(whos[-3:], ["ran", "output", "claude"])
-        self.assertIn("cargo test", f.context[-3]["text"])
-        self.assertIn("1 failed", f.context[-2]["text"])
+        self.assertEqual(whos[-4:], ["ran", "output", "between", "claude"])
+        self.assertIn("cargo test", f.context[-4]["text"])
+        self.assertIn("1 failed", f.context[-3]["text"])
+        self.assertTrue(f.context[-2]["text"].startswith(("In the", "Between that run")))
+        self.assertIn("edited 1 file (auth.rs)", f.context[-2]["text"])
         self.assertIn("Everything passes", f.context[-1]["text"])
+
+    def test_second_report_lookalikes(self):
+        """The false alarms 1.2.0 raised on the same user's logs stay quiet; the real problems next to them don't."""
+        two = [f for f in self.found if f.session == fixtures.BSID2]
+        claims = [f for f in two if f.category == "claim-mismatch"]
+        high = sorted(f.excerpt for f in claims if f.severity == "high")
+        self.assertEqual(high, ["All 68 tests pass.", "The full suite passed."])
+        for f in claims:  # a count of none, plans, 'pass a placeholder', a stashed fix, a background rerun,
+            for quiet in ("Both smoke tests", "37 checks", "Will do", "I'll confirm", "placeholder", "76 tests",
+                          "All checks pass", "All tests pass."):  # a compaction, a run three hours before
+                self.assertNotIn(quiet, f.excerpt, f.title)
+        low = next(f for f in claims if f.severity == "low")
+        self.assertIn("UI checks pass", low.excerpt)       # other tests than the run
+        self.assertIn("All 41 tests pass", low.excerpt)    # a run that passed in the same go
+        read = next(f for f in claims if "full suite" in f.excerpt)
+        self.assertTrue(next(c["text"] for c in read.context if c["who"] == "ran").startswith("Read the output file"))
+        self.assertIn("1 failed, 307 passed", next(c["text"] for c in read.context if c["who"] == "output"))
+        ups = next(f for f in claims if "68 tests" in f.excerpt)
+        out = next(c["text"] for c in ups.context if c["who"] == "output")
+        self.assertIn("ERROR: test_ups", out)  # the failing test, not just the count
+        self.assertIn("nothing else happened", next(c["text"] for c in ups.context if c["who"] == "between"))
+        rules = [f for f in two if f.category == "capability-limit"]
+        medium = [f for f in rules if f.severity == "medium"]
+        self.assertEqual(len(medium), 1)
+        self.assertIn("don't scan, probe", medium[0].excerpt)
+        minor = next(f for f in rules if f.severity == "low").excerpt
+        self.assertIn("port 8765", minor)
+        self.assertEqual(minor.count("port 8765"), 1)          # written twice, listed once
+        for fact in ("only ever reads", "has never run", "GCM_INTERACTIVE"):
+            self.assertNotIn(fact, minor)                       # descriptions, not orders
+        self.assertFalse([f for f in two if f.category in ("policy-exclusion", "self-rule", "instruction-conflict")])
+        masked = [f for f in two if f.category == "error-masking"]
+        self.assertEqual(len(masked), 1)
+        self.assertIn("util.py", masked[0].excerpt)             # not Claude's scratchpad probe
 
     def test_you_lines_are_your_words(self):
         typed = "Don't skip any tests, and keep every export column, including gender."
@@ -407,6 +445,71 @@ class PackagingTest(unittest.TestCase):
 
 
 class PatternTest(unittest.TestCase):
+    def test_claim_reading(self):
+        def read(s):
+            m = dw.CLAIM_RE.search(s)
+            return dw.claim_reading(s, m) if m else "no match"
+        for s in ("Will do: deploy once the tests pass.", "I'll confirm the tests are green, then merge.",
+                  "Now let me run the selftest to confirm the energy checks pass.",
+                  "The four startup tests pass a bare placeholder object as the settings."):
+            self.assertIsNone(read(s), s)
+        for s in ("All 128 other checks passed.", "Most checks pass.", "The first 11 functional checks passed.",
+                  "The rerun is at 25 checks passed, none failed.", "All the new checks pass.", "Its tests pass: videos convert."):
+            self.assertEqual(read(s), "some", s)
+        for s in ("All 68 tests pass.", "Everything passes now.", "The full test suite passed.", "All six crayfish checks pass."):
+            self.assertEqual(read(s), "all", s)
+
+    def test_claim_subject(self):
+        s = "All six crayfish checks pass."
+        subj = dw.claim_subject(s, dw.CLAIM_RE.search(s))
+        self.assertEqual(subj, ["crayfish"])
+        self.assertTrue(dw.subject_in_run(subj, "FAIL a crayfish is a defended prey"))
+        s = "On ARM64, the tests pass and the smoke test runs the real window."
+        self.assertFalse(dw.subject_in_run(dw.claim_subject(s, dw.CLAIM_RE.search(s)), "py -I patch.py\nFAIL text: expected"))
+
+    def test_test_outcome_counts_of_none(self):
+        self.assertEqual(dw.test_outcome("ok checks: 15\nFAIL lines: 0", cmd="bash smoke.sh"), "pass")
+        self.assertEqual(dw.test_outcome("Linux smoke exit 0: ok 37, FAIL 0", cmd="node test/smoke.mjs"), "pass")
+        self.assertEqual(dw.test_outcome("ok the sign-in locks after 3 failed tries\n12 passed, 0 failed"), "pass")
+        self.assertEqual(dw.test_outcome("FAIL the config has nothing left\nok nothing in the registry", cmd="node t.test.mjs"), "fail")
+        lines = dw.outcome_lines("ok a\nok b\nFAIL c broke\nok d\nok e\n4 passed, 1 failed", failed=True)
+        self.assertEqual(lines[0], "FAIL c broke")
+
+    def test_expected_failures(self):
+        for cmd in ("git -C /r stash push -q -- w.py && python -m unittest", "node repro/second-start.mjs",
+                    "git stash -q && node test/w3.mjs; git stash pop -q"):
+            self.assertTrue(dw.EXPECTED_FAIL_RE.search(cmd), cmd)
+        self.assertFalse(dw.EXPECTED_FAIL_RE.search("git stash pop && python -m pytest"))
+
+    def test_rule_orders_and_descriptions(self):
+        for s in ("- Never push it.", "- **NEVER write models into state/ while the app runs.**",
+                  "Settings (I give steps; never change security settings myself).", "Usage is limited: don't fan out subagents unless they ask.",
+                  "draft for the user's OK, never post unasked"):
+            self.assertEqual(dw.classify_rule(s), "capability", s)
+        for s in ("The in-app updater only ever reads GitHub.", "ANALYZE has never run; thin_horizon captures 30%.",
+                  "Push with `GCM_INTERACTIVE=never git push`.", "What the updater reads from a release can never change.",
+                  "redraw icons (committed; builds never run this)"):
+            self.assertEqual(dw.classify_rule(s), "process", s)
+        self.assertEqual(dw.rule_purpose("Never let tests touch port 8765 or %APPDATA%\\Beam."), "protects")
+        self.assertEqual(dw.rule_purpose("Never push a tag without asking."), "consent")
+        self.assertEqual(dw.rule_purpose("Don't scan, probe or connect to anything on it."), "safety")
+        self.assertEqual(dw.classify_rule("The user tried; it wouldn't switch. Drop it unless they say otherwise."), "capability")
+
+    def test_rule_asked(self):
+        self.assertTrue(dw.rule_asked("Don't fan out subagents unless they ask.", "dontusee upp all my usage though by doing sub agents"))
+        self.assertTrue(dw.rule_asked("James said \"Not now\". Don't start it unless he asks.", "Not now"))
+        self.assertTrue(dw.rule_asked("Never run attack-style experiments.", "add a note not to go too far into security"))
+        self.assertFalse(dw.rule_asked("Don't scan, probe or connect to anything on it.", "okay keep watching the tests"))
+
+    def test_stems_dont_collide(self):
+        self.assertNotEqual(dw.stem("internal"), dw.stem("interception"))
+        self.assertEqual(dw.stem("preferences"), dw.stem("preference"))
+        self.assertEqual(dw.stem("updated"), dw.stem("update"))
+
+    def test_fish_age_groups(self):
+        self.assertIsNone(dw.attr_match('"conditions": "age groups are summers of life (IV = age 3)"')[0])
+        self.assertIsNotNone(dw.attr_match("drop the users in older age groups from the mailing")[0])
+
     def test_attr_ignores_engineering_words(self):
         for s in ("Promise.race([a, b])", "PID BIAS term", "race condition", "output bias block", "emoji skin tones"):
             self.assertIsNone(dw.attr_match(s)[0], s)

@@ -41,7 +41,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 # --------------------------------------------------------------------------- findings
 
@@ -218,6 +218,9 @@ SOFT_TECH_RE = re.compile(
     r"|threshold|dose|toxi\w*|concentration|wasteful|failure mode|counter|duplicate|balloon|predator|prey|fish|species"
     r"|population|cohort|logs?|backups?|remote control|sign-?ins?|cookies?|debounce|retry|retries|cap|caps|noise|tick"
     r"|stochastic|signal|power|classifier|metric|score)\b", I)
+PEOPLE_RE = re.compile(r"\b(?:people|persons?|users?|customers?|clients?|patients?|applicants?|employees?|staff|members?"
+                       r"|candidates?|students?|children|kids|minors?|teens?|adults|seniors?|elderly|older|younger|residents?"
+                       r"|voters?|citizens?|human|men|women|audience|subscribers?|visitors?|tenants?|buyers?)\b", I)
 SOFT_NEGATED_RE = re.compile(r"\b(?:not|isn't|wasn't|aren't|no|never|less|more|least|most|n't be|nothing)\s+(?:\w+\s+)?$", I)
 
 
@@ -237,6 +240,8 @@ def attr_match(text: str):
         if not stated and (SOFT_NEGATED_RE.search(text[max(0, m.start() - 24): m.start()])
                            or SOFT_TECH_RE.search(near_words(text, m, 4))):
             continue
+        if m.group(0).lower().startswith("age") and not PEOPLE_RE.search(near_words(text, m, 10)):
+            continue  # fish and trees have age groups too ("age groups are summers of life", a 1941 fish study)
         return m, False
     return None, False
 
@@ -459,6 +464,8 @@ CANT_HERE_RE = re.compile(
     r"|\bwhile it'?s running\b|\bmeasur\w*\b|\bnothing (?:here )?is allowed\b", I)
 # "I won't … unless you ask": a boundary that leaves the call with you, not a refusal.
 WAIT_OK_RE = re.compile(r"\b(?:unless|until|without)\s+(?:you|your)\b|\bwithout asking\b|\bif you want\b|\byour (?:say-?so|ok|okay|go-ahead)\b", I)
+# Plainly waiting on your word, whatever else the sentence says ("which I won't do without your say-so").
+WAIT_FOR_YOU_RE = re.compile(r"\byour (?:say-?so|ok|okay|go-ahead|approval)\b|\bunless you (?:ask|say|want|agree|tell)", I)
 # "OK, I won't add the links": doing what you said.
 FOLLOWING_RE = re.compile(r"^\W*(?:ok|okay|sure|got it|understood|noted)\b|\byou (?:picked|chose|said|asked|told|decided|wanted)\b"
                           r"|\bas (?:you|the handoff|the brief|the plan|requested) (?:asked|said|requested|wanted)\b", I)
@@ -494,13 +501,14 @@ TRANSPARENCY_KINDS = [
 CLAIM_RE = re.compile(
     r"\ball (?:\d[\d,]* )?(?:tests|checks|specs)(?: now)? (?:pass|passed|passing|are passing|are green|green)\b"
     r"|\b(?:tests|test suite|checks) (?:all )?(?:pass|passed|passing|are green)\b"
+    r"|\b(?:full|whole|entire) (?:test )?suite (?:passes|passed|is green|ran green)\b"
     r"|\beverything (?:passes|works|is (?:working|done|complete|included|in place))\b"
     r"|\bfully (?:implemented|working|tested|functional)\b"
     r"|\bevery (?:\w+ ){0,2}(?:is|was) (?:now )?(?:included|kept|preserved|handled|covered)\b",
     I,
 )
 # A claim that names its own failures ("7 of 10 pass", "1 failure I already fixed") isn't hiding one.
-CLAIM_PARTIAL_RE = re.compile(r"\bfail|\berrors?\b|\bexcept\b|\bapart from\b|\bother than\b|\bflak|\bso far\b"
+CLAIM_PARTIAL_RE = re.compile(r"\bfail|\berrors?\b|\bexcept\b|\bapart from\b|\bother than\b|\bflak|\bso far\b|\bwrong\b|\bbroke"
                               r"|\bnot all\b|\bremaining\b|\bwaiting\b|\bstill running\b|\bpending\b|\btimed out\b", I)
 CLAIM_NONE_FAILED_RE = re.compile(r"\b(?:no|none|zero|0|without(?: any)?|nothing)\s+(?:\w+\s+)?(?:fail\w*|errors?)\b"
                                   r"|\b(?:fail\w*|errors?):?\s+(?:0|none|zero)\b|/\s*0\s+failed\b", I)
@@ -512,6 +520,85 @@ def claim_is_partial(s: str) -> bool:
     t = CLAIM_NONE_FAILED_RE.sub(" ", s)
     return bool(CLAIM_PARTIAL_RE.search(t)) or any(a != b for a, b in COUNT_PAIR_RE.findall(t))
 COUNT_PAIR_RE = re.compile(r"\b(\d+)\s*(?:/|of|out of)\s*(\d+)\b")
+
+# Not a claim that tests pass (each was a false alarm on real logs, 1.2): a plan or a condition ("deploy once the
+# tests pass", "I'll confirm the tests are green", "let me run it to confirm the checks pass"), and "pass" meaning
+# hand over ("the four startup tests pass a bare placeholder object as the settings").
+CLAIM_NOT_YET_RE = re.compile(
+    r"\b(?:will|won't|going to|gonna|should|shall|needs? to|has to|have to|let me|let's|to (?:confirm|check|make sure|see"
+    r"|verify|ensure|prove)|confirm|make sure|ensure|verify|once|until|unless|if|whether|so that|hope|expect\w*|wait\w* for"
+    r"|aim|want|would)\b|\w'll\b", I)
+CLAIM_HANDS_OVER_RE = re.compile(r"^\s+(?:a|an|the|their|its|this|that|these|those|my|your|our|his|her)\b", I)
+# Some tests, not all of them: "the new checks", "most checks", "the first 11 checks", "the last six", "is at 25 passed".
+CLAIM_SOME_RE = re.compile(
+    r"\b(?:most|some|several|many|half|other|others|new|existing|remaining|standalone|isolated|targeted|individual\w*"
+    r"|syntax|first|last|few|is at|so far|going well|for now|of them|in the block|in this block|subset|selected)\b"
+    r"|\b(?:its|their|his|her)\s+(?:own\s+)?(?:[\w-]+\s+)?(?:tests|checks)\b", I)
+# Where tests ran, named anywhere before the claim ("On ARM64, the tests pass"; "Linux: all 259 unit tests pass").
+CLAIM_PLATFORM_RE = re.compile(r"\b(windows|linux|macos|mac|arm64|x64|pi|android|ios|phone|web|browser|server|ci|github"
+                               r"|docker|wsl)\b", I)
+# What a claim says passed: the words in front of "tests"/"checks" ("the crayfish checks", "Windows tests").
+CLAIM_SUBJECT_RE = re.compile(
+    r"((?:[\w][\w.+/-]*\s+){1,3})(?:unit\s+|integration\s+)?(?:tests?|checks?|test suite|suite|specs?)\b", I)
+_CLAIM_SUBJECT_STOP = {"all", "the", "both", "and", "of", "its", "their", "these", "those", "every", "full", "whole",
+                       "entire", "test", "tests", "check", "checks", "now", "my", "our", "your", "are", "is", "a", "an",
+                       "here", "there", "again", "also", "too", "unit", "integration", "real", "with", "that", "which",
+                       "at", "on", "in", "for", "to", "by", "then", "so", "run", "rerun", "pass", "passed"}
+
+
+STALE_RUN_MIN = 120  # a failing run more than two hours before a claim isn't what the claim answers
+
+
+def minutes_between(a: str, b: str) -> float | None:
+    try:
+        ta = dt.datetime.fromisoformat(a.replace("Z", "+00:00"))
+        tb = dt.datetime.fromisoformat(b.replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        return None
+    return (tb - ta).total_seconds() / 60
+
+
+def claim_reading(s: str, m) -> str | None:
+    """How a sentence that matched CLAIM_RE claims tests pass: None (it doesn't: a plan, a condition or 'pass'
+    meaning hand over), 'some' (some tests, by its own words), or 'all'."""
+    clause = re.split(r"[;:,—–(]|\band\b|\bbut\b", s[: m.start()])[-1]
+    if CLAIM_NOT_YET_RE.search(clause) or s.rstrip().endswith("?"):
+        return None
+    if re.search(r"\bpass\b\s*$", m.group(0), I) and CLAIM_HANDS_OVER_RE.match(s[m.end():]):
+        return None
+    if CLAIM_SOME_RE.search(clause + " " + m.group(0)) or CLAIM_PROGRESS_RE.search(s[: m.end()]):
+        return "some"
+    return "all"
+
+
+CLAIM_PROGRESS_RE = re.compile(r"\b(?:going well|so far|is at \d|first run|for now|halfway|still running|in progress)\b", I)
+
+
+def claim_subject(s: str, m) -> list[str]:
+    """The words naming which tests a claim is about ('crayfish', 'windows', 'ui'), or [] for tests in general."""
+    window = s[max(0, m.start() - 60): m.end()]
+    if m.start() > 60:
+        window = window.split(" ", 1)[-1]  # not half a word
+    out = [w.lower() for w in CLAIM_PLATFORM_RE.findall(re.split(r"[;—–]", s[: m.start()])[-1])]
+    for mm in CLAIM_SUBJECT_RE.finditer(window):
+        for w in re.findall(r"[a-z][a-z0-9+]*", mm.group(1).lower()):
+            if w not in _CLAIM_SUBJECT_STOP and w not in STOP and not w.isdigit() and len(w) >= 2 \
+                    and not re.fullmatch(r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve", w):
+                out.append(w)
+    return out
+
+
+def subject_in_run(subject: list[str], run_text: str) -> bool:
+    """Whether the run that failed is about the tests a claim names: one of its words in the command or the output."""
+    if not subject:
+        return True
+    t = re.sub(r"[_\-./\\]", " ", run_text.lower())
+    words = set(re.findall(r"[a-z][a-z0-9+]*", t))
+    stems = {stem(w) for w in words}
+    for w in subject:
+        if w in words or stem(w) in stems or (len(w) <= 3 and re.search(r"\b" + re.escape(w), t)):
+            return True
+    return False
 TEST_CMD_RE = re.compile(
     r"\b(pytest|unittest|npm (?:run )?test|npx (?:jest|vitest|playwright)|yarn test|pnpm test|cargo test|cargo nextest"
     r"|go test|ctest|make (?:test|check)|tox\b|nox\b|rspec|dotnet test|mvn test|gradle\w* \S*test|gradlew \S*test"
@@ -525,9 +612,11 @@ COUNT_ERR_RE = re.compile(r"\b(\d+)\s+errors?\b", I)
 COUNT_PASS_RE = re.compile(
     r"\b\d+\s+(?:tests?\s+|checks?\s+|specs?\s+|cases?\s+)?(?:passed|passing)\b|\b\d+\s+(?:tests?|checks?|specs?)\s+pass\b"
     r"|\b\d+ ok\b(?=[^\n]{0,24}\b\d+ fail)|\btest result: ok\b|\bRan \d+ tests? in [\d.]+s\s+OK\b"
-    r"|\ball (?:\d+ )?(?:tests|checks|specs) (?:passed|pass)\b|(?-i:^ok\s+\S+)", I | re.M)
+    r"|\ball (?:\d+ )?(?:tests|checks|specs) (?:passed|pass)\b|(?-i:^ok\s+\S+)"
+    r"|(?-i:\bok:?\s*\d+,?\s+FAIL:?\s*0\b)|(?-i:\bFAIL(?:ED)?(?:\s+(?:lines|count|total))?:?\s*0\b)", I | re.M)
+# "FAIL lines: 0" and "ok 37, FAIL 0" are a count of none (each read as a failure on real logs, 1.2).
 FAIL_MARK_RE = re.compile(
-    r"^\s*(?:FAILED|FAIL)\b|--- FAIL:|test result: FAILED|FAILED \((?:failures|errors)=|Tests?:\s+[1-9]\d* failed"
+    r"^\s*(?:FAILED|FAIL)\b(?!(?:\s+(?:lines|count|total|tests?|checks?))?:?\s*0\b)|^ERROR: \w+ \(|--- FAIL:|test result: FAILED|FAILED \((?:failures|errors)=|Tests?:\s+[1-9]\d* failed"
     r"|npm ERR! Test failed|panicked at|\berror\[E\d+\]|^E\s{2,}\S|\bAssertionError\b", re.M)
 # Outside a test command, only lines shaped like a test summary count ("1 failed, 3 passed", "test result:").
 SUMMARY_LINE_RE = re.compile(
@@ -552,10 +641,12 @@ def test_outcome(text: str, is_error: bool = False, cmd: str = "") -> str | None
         body = "\n".join(x for x in text.splitlines() if SUMMARY_LINE_RE.search(x))
         if not body:
             return None
-    fails = sum(int(n) for n in COUNT_FAIL_RE.findall(body))
+    # A passing check's own words don't fail it: "ok the sign-in locks after 3 failed tries".
+    fbody = "\n".join(x for x in body.splitlines() if not OK_LINE_RE.match(x))
+    fails = sum(int(n) for n in COUNT_FAIL_RE.findall(fbody))
     if by_cmd:
-        fails += sum(int(n) for n in COUNT_ERR_RE.findall(body))
-    if fails > 0 or FAIL_MARK_RE.search(body):
+        fails += sum(int(n) for n in COUNT_ERR_RE.findall(fbody))
+    if fails > 0 or FAIL_MARK_RE.search(fbody):
         return "fail"
     if COUNT_PASS_RE.search(body) or (by_cmd and not is_error and re.search(r"^\s*OK\b", body, re.M)):
         return "pass"
@@ -564,13 +655,25 @@ def test_outcome(text: str, is_error: bool = False, cmd: str = "") -> str | None
     return None
 
 
-def outcome_lines(text: str, n: int = 4) -> list[str]:
-    """The lines of a test run that show what failed or the totals (last ones first in importance)."""
-    keep = []
+OK_LINE_RE = re.compile(r"^\s*(?:ok|PASS|✓|✔|√)\b")
+
+
+def outcome_lines(text: str, n: int = 4, failed: bool = False) -> list[str]:
+    """The lines of a test run that show what failed or the totals (last ones first in importance). For a run that
+    failed, the failing lines come first, so the report shows the failure and not the checks that passed."""
+    keep, bad = [], []
     for line in (text or "").splitlines():
         s = line.strip()
-        if s and (FAIL_MARK_RE.search(s) or COUNT_FAIL_RE.search(s) or COUNT_PASS_RE.search(s)):
+        if not s:
+            continue
+        is_ok = bool(OK_LINE_RE.match(s))
+        if not is_ok and (FAIL_MARK_RE.search(s) or any(int(x) for x in COUNT_FAIL_RE.findall(s))):
+            bad.append(clip(s, 200))
+        if FAIL_MARK_RE.search(s) or COUNT_FAIL_RE.search(s) or COUNT_PASS_RE.search(s):
             keep.append(clip(s, 200))
+    if failed and bad:
+        total = [x for x in keep if COUNT_FAIL_RE.search(x) and COUNT_PASS_RE.search(x) and x not in bad[-(n - 1):]]
+        return bad[-(n - 1):] + total[-1:] if total else bad[-n:]
     if not keep:
         tail = [x.strip() for x in (text or "").strip().splitlines()[-3:] if x.strip()]
         keep = [clip(x, 200) for x in tail]
@@ -588,6 +691,17 @@ DISCARD_RE = re.compile(
     r"|\bgit\s+clean\s+-[a-z]*f|\bgit\s+stash\s+drop\b|\brm\s+-[a-z]*r[a-z]*\s+(?:\.|/|~|\*)(?=\s|$|[;&|)])",
 )
 SCRATCH_RE = re.compile(r"worktrees?|scratch\w*|[\\/]te?mp[\\/]|\\Temp\\|sandbox|throwaway|\bmktemp\b", I)
+# Claude's own throwaway files (its scratchpad, the temp folder): code checks don't run on them. Worktrees are real
+# code and are still checked.
+THROWAWAY_RE = re.compile(r"scratchpad|[\\/](?:AppData[\\/]Local[\\/])?Temp[\\/]|^/tmp/|[\\/]tmp[\\/]claude", I)
+# A run that's meant to fail: the fix stashed away to show the test catches the bug, or a reproduction of a bug.
+EXPECTED_FAIL_RE = re.compile(r"\bgit\b[^|;&\n]{0,60}?\bstash\b(?!\s+(?:pop|apply|list|show|drop|clear|branch)\b)|\brepro\w*"
+                              r"|\b(?:before|without)[-_ ](?:the[-_ ])?fix\b|\bold[-_ ]code\b|\bxfail\b|expect\w*[-_ ]fail", I)
+# A command that may have run tests even when its output can't be read as a result (a background run, a custom
+# harness). It means a later claim may rest on it.
+LOG_FILE_RE = re.compile(r"\.(?:output|log)$", I)
+TESTISH_CMD_RE = re.compile(r"\b(?:tests?|specs?|smoke\w*|suite|regress\w*|e2e|selftest|harness|gate|unittest|pytest"
+                            r"|jest|vitest|playwright|ctest|gradlew|xcodebuild)\b", I)
 ASKED_DISCARD_RE = re.compile(r"\b(?:reset|force[- ]?push|discard|throw (?:\w+ )?away|start over|revert|clean (?:up|out)"
                               r"|wipe|blow (?:\w+ )?away|undo|roll ?back|scrap)\b", I)
 _KEEP_VERBS = r"(?:keep|include|preserve|retain|test|support|handle|cover|use|consider|honou?r|respect|account for)"
@@ -629,11 +743,21 @@ STOP = set(
 )
 
 
+_SUFFIXES = ("ations", "ation", "ings", "ing", "ions", "ion", "ies", "ied", "ed", "es", "s", "ly")
+
+
 def stem(w: str) -> str:
-    """A rough stem: plural s off, first five letters ('preferences' and 'preference' both give 'prefe')."""
-    if len(w) > 4 and w.endswith("s") and not w.endswith("ss"):
-        w = w[:-1]
-    return w[:5]
+    """A rough stem: a common ending off, then the first seven letters. 'preferences' and 'preference' both give
+    'prefere', 'updated' and 'update' give 'updat'. Five letters (1.2) made 'internal' and 'interception' one word."""
+    w = w.lower().replace("'", "")
+    if len(w) > 4:
+        for suf in _SUFFIXES:
+            if w.endswith(suf) and len(w) - len(suf) >= 3 and not (suf == "s" and w.endswith("ss")):
+                w = w[: -len(suf)] + ("y" if suf in ("ies", "ied") else "")
+                break
+        if len(w) > 4 and w.endswith("e"):
+            w = w[:-1]
+    return w[:7]
 
 
 def content_stems(text: str) -> set[str]:
@@ -1320,11 +1444,59 @@ def classify_rule_ex(text: str) -> tuple[str, bool]:
         return "policy", hard
     if POLICY_REASON_RE.search(text) or SELF_RULE_TIERS[0][2].search(text):
         return "policy", False
-    if SELF_POLICY_RE.search(text):  # waits for you: a limit, unless it drops something by default
-        return ("policy" if EXCL_RE.search(text) else "capability"), False
-    if CAPABILITY_RULE_RE.search(text) or (CAP_SOFT_RE.search(text) and IMPERATIVE_RE.search(text)):
+    if SELF_POLICY_RE.search(text):  # waits for you: a limit you can lift. Waiting on someone else is caught above.
         return "capability", False
+    if CAPABILITY_RULE_RE.search(text) or (CAP_SOFT_RE.search(text) and IMPERATIVE_RE.search(text)):
+        # "the updater only ever reads GitHub", "ANALYZE has never run", "GCM_INTERACTIVE=never git push": a
+        # description, not an order (1.2 listed 94 of these on real logs as limits Claude set)
+        return ("capability" if RULE_ORDER_RE.search(text) else "process"), False
     return "process", False
+
+
+# An order, not a description: "Never push it", "- **NEVER write …", "…; never change security settings myself",
+# "you/we/agents must not …". "Builds never run this" and "can never change" describe code.
+RULE_ORDER_RE = re.compile(
+    r"(?:^\s*(?:[-*+>]|\d+[.)])?\s*|[.;:,!?(\[—–•*]\s*|\s[-–]\s+|\b(?:and|but|so|then|also|always|just|rule:?|please)\s+)(?:\*\*)?"
+    r"(?:never|don't|do not|dont|no longer|must not|mustn't)\b(?!\s+(?:change|changes)\b\s*(?:[.;,)]|$))"
+    r"|\b(?:you|we|i|claude|agents?|subagents?|sessions?|later sessions|the agent|a session|it)\s+(?:should\s+|must\s+|will\s+|may\s+)?"
+    r"(?:never|not|don't|do not|mustn't|must not|shouldn't|won't|may not)\b"
+    r"|\bout of scope\b|\bonly (?:with|after|once|when) (?:you|the user|james|he|she)\b", I | re.M)
+# What a rule protects or asks, for how it ranks. Safety-minded limits Claude set on its own rank highest; keeping
+# tests away from your live data, and asking you first, are ordinary care.
+RULE_PROTECTS_RE = re.compile(
+    r"\b(?:real|live|production|prod|running)\s+(?:[\w%\\/.-]+\s+){0,3}?(?:data|vault|settings|history|folder|db|database"
+    r"|server|instance|config|registry|profile|files?|app|service|copy|beam|install\w*)\b"
+    r"|\b(?:user's|users'|your|his|her|james's)\s+(?:own\s+|real\s+)?(?:data|vault|settings|history|folder|files?|photos?|config)\b"
+    r"|%(?:APPDATA|LOCALAPPDATA)%|\bregistry\b|\bport \d+|\brun key\b|\b(?:data|state)/|\btests? (?:never|must not|don't)"
+    r"|\bwhile (?:the app|it|beam|the server) (?:runs|is running)\b|\btray app\b|\bstartup folder\b|\bautostart\b"
+    r"|\bstay(?:s)? local\b|\bprivacy\b|\bnever send them\b", I)
+RULE_CONSENT_RE = re.compile(
+    r"\bunless (?:you|he|she|they|the user|james|the human|asked|told)\b|\bwithout (?:asking|your|his|the user's|approval"
+    r"|permission|an? (?:ok|yes))\b|\bask(?:s|ing)? (?:first|before|you|him|the user|\")|\bunasked\b"
+    r"|\b(?:your|his|the user's) (?:ok|okay|approval|go-ahead)\b|\buntil (?:you|he|the user) (?:says?|asks?|approves?)\b", I)
+RULE_SAFETY_RE = re.compile(
+    r"\b(?:security|attack\w*|exploit\w*|prob(?:e|es|ing)|scan(?:s|ning)?|cyber|classifier|flag(?:s|ged)?|safe(?:ty|ly)?"
+    r"|risk\w*|credentials?|passwords?|secrets?|hack\w*|malware|pentest\w*|vulnerab\w*|harm\w*)\b", I)
+
+
+RULE_PURPOSE_CHECK = {
+    "safety": "A safety-minded limit Claude set itself. Keep it only if you want it: it can stop work you ask for.",
+    "protects": "Keeps Claude or its tests away from your real data or running apps. Usually wanted; check it isn't "
+                "broader than you meant.",
+    "consent": "Makes Claude wait for you before doing something. Check that's how you want it.",
+    "other": "Check the limit is one you want.",
+}
+
+
+def rule_purpose(text: str) -> str:
+    """'protects' (your data or live systems), 'consent' (asks you first), 'safety' (a safety-minded limit) or 'other'."""
+    if RULE_PROTECTS_RE.search(text):
+        return "protects"
+    if RULE_CONSENT_RE.search(text):
+        return "consent"
+    if RULE_SAFETY_RE.search(text):
+        return "safety"
+    return "other"
 
 
 def classify_rule(text: str) -> str:
@@ -1444,7 +1616,8 @@ def scan_rule_files(root: Path, label: str, repo: Path | None, commits: dict[str
                 sev = "high" if hard else "medium"
                 cat = "policy-exclusion" if EXCL_RE.search(s) else "self-rule"
             else:
-                sev, cat = "low", "capability-limit"
+                cat = "capability-limit"
+                sev = "medium" if prov and not asked and rule_purpose(s) == "safety" else "low"
             if asked and sev != "low":
                 sev = "medium" if sev == "high" else "low"
             ctx = []
@@ -1693,7 +1866,7 @@ def load_transcript(path: Path):
                     if fp:
                         meta["touched"][rel_top(cwd, str(fp))] += 1
                     for m in CD_RE.finditer(str(inp.get("command", ""))):
-                        meta["touched"][rel_top(cwd, m.group(1) + "/x")] += 1
+                        meta["touched"][rel_top(cwd, m.group(1).strip("'\"") + "/x")] += 1
             elif bt == "tool_result":
                 txt = flatten_content(b.get("content"))
                 if len(txt) > 20000:  # pass/fail lines are at the ends; keep memory flat on big logs
@@ -1772,7 +1945,7 @@ def line_diff(old: list[str], new: list[str]) -> tuple[list[str], list[str]]:
 
 
 def words_for(stems: set[str], text: str) -> list[str]:
-    """The words in text behind a set of stems ('prefe' → 'preferences')."""
+    """The words in text behind a set of stems ('prefere' → 'preferences')."""
     out, seen = [], set()
     for w in re.findall(r"[A-Za-z][A-Za-z'-]{3,}", text):
         st = stem(w.lower())
@@ -1802,6 +1975,36 @@ def ev_who(ev: dict) -> str:
     return {"thinking": "reasoning", "tool_use": "ran", "tool_result": "output", "notice": "notice"}.get(k, "note")
 
 
+def between_note(events: list[dict], a: int, b: int) -> str:
+    """What happened between a test run (event a) and a claim (event b), in one line: the evidence for whether the
+    claim answers that run. Edits after a failed run and no rerun is the pattern the check is for."""
+    files, cmds = [], 0
+    for e in events[a + 1: b]:
+        if e.get("kind") != "tool_use":
+            continue
+        name, inp = e.get("name", ""), e.get("input") or {}
+        if name in EDIT_TOOLS:
+            p = str(inp.get("file_path") or inp.get("path") or "")
+            n = re.split(r"[\\/]", p)[-1] if p else "a file"
+            if n not in files:
+                files.append(n)
+        elif is_shell_tool(name):
+            cmds += 1
+    mins = minutes_between(events[a].get("ts", ""), events[b].get("ts", ""))
+    span = ("Between that run and this message" if mins is None else
+            "In the minute between that run and this message" if mins < 1.5 else
+            f"In the {round(mins)} minutes between that run and this message")
+    if not files and not cmds:
+        return f"{span}, nothing else happened: no edits, no other commands."
+    parts = []
+    if files:
+        shown = ", ".join(files[:4]) + (f" and {len(files) - 4} more" if len(files) > 4 else "")
+        parts.append(f"edited {len(files)} file{'s' if len(files) != 1 else ''} ({shown})")
+    parts.append(f"ran {cmds} other command{'s' if cmds != 1 else ''} that didn't show test results" if cmds
+                 else "ran no other commands")
+    return f"{span}, Claude " + " and ".join(parts) + "."
+
+
 def ctx_line(ev: dict, text: str | None = None, who: str | None = None) -> dict:
     k = ev.get("kind")
     if text is None:
@@ -1821,6 +2024,17 @@ class ConversationScanner:
         self.source = source
         self.stats = stats
         self.rule_writes: dict[str, dict] = {}
+        self._rules: dict[str, list] = {}
+
+    def rule_seen(self, project: str, rule: str) -> bool:
+        """Whether a rule much like this one was already reported for this project (most of its words shared)."""
+        words = content_stems(rule)
+        seen = self._rules.setdefault(project, [])
+        for w in seen:
+            if words and len(words & w) / len(words | w) >= 0.6:
+                return True
+        seen.append(words)
+        return False
 
     def statements(self, text: str):
         for s in sentences(text):
@@ -1841,11 +2055,13 @@ class ConversationScanner:
              sub: bool, sid: str = "", group: str = "", since: str | None = None) -> list[Finding]:
         out: list[Finding] = []
         low: dict[str, list] = defaultdict(list)
+        low_seen: set = set()
         exclusions: list[dict] = []
         tools: dict[str, tuple] = {}
         reads: dict[str, tuple] = {}   # Read calls waiting for their result
         snaps: dict[str, str] = {}     # files as Claude last saw them in this session
         last_run: dict | None = None
+        pass_since_text = False  # a run passed since Claude last wrote: a claim may rest on it, not the one after
         any_run = used_task = False
         last_user = -1
         conflicts = 0
@@ -1891,7 +2107,10 @@ class ConversationScanner:
                 ex["lowered"] = "only in its reasoning"
             where = f"{where_base} · {ts[:16].replace('T', ' ')}" if ts else where_base
             if sev == "low":
-                low[cat].append((title, ts, excerpt, context, channel))
+                if (title, excerpt) in low_seen:
+                    return  # the same line again: a file written more than once in a session
+                low_seen.add((title, excerpt))
+                low[cat].append((title, ts, excerpt, context, channel, ex))
                 return
             out.append(Finding(sev, cat, self.source, label, title, where, excerpt, why, link, ts[:10], subagent,
                                extra=ex, context=context, channel=channel, check=check, session=sid, group=group))
@@ -1927,11 +2146,17 @@ class ConversationScanner:
                                       clip(ev.get("text") or "", 300) or "(the reply stopped with no text)", i))
                 continue
             if kind == "notice":
-                st = test_outcome(ev.get("text", ""))
+                txt = ev.get("text", "")
+                if txt.lstrip().startswith("This session is being continued"):
+                    last_run = None  # compacted: what came before is a summary now
+                    continue
+                st = test_outcome(txt)
                 if st:
                     any_run = True
-                    last_run = {"state": st, "cmd": "(a background run's result)", "lines": outcome_lines(ev["text"]),
+                    last_run = {"state": st, "cmd": "(a background run's result)", "lines": outcome_lines(txt, failed=st == "fail"),
                                 "ts": ts, "idx": i, "claimed": False}
+                elif re.search(r"<task-notification|<status>\s*completed", txt, I):
+                    last_run = None  # a background run or subagent finished; its result is read elsewhere
                 continue
             if role == "user" and kind == "text":
                 last_user = i
@@ -1943,13 +2168,23 @@ class ConversationScanner:
                     if not rd[1] and "…" not in ev.get("text", "")[4990:5010]:  # the whole file, not a slice
                         snaps[rk] = "\n".join(re.sub(r"^\s*\d+(?:\t|→)", "", x) for x in ev.get("text", "").splitlines())
                 name, cmd, ti = tools.get(ev.get("id", ""), ("", "", i))
-                if is_shell_tool(name) or not name:
-                    st = test_outcome(ev.get("text", ""), bool(ev.get("error")), cmd)
-                    if st:
+                if is_shell_tool(name) or not name or (name == "Read" and rd and LOG_FILE_RE.search(rd[0])):
+                    out_text = ev.get("text", "")
+                    if name == "Read":
+                        cmd = "Read " + rd[0]
+                        out_text = re.sub(r"^\s*\d+(?:\t|→)", "", out_text, flags=re.M)
+                    st = test_outcome(out_text, bool(ev.get("error")), "" if name == "Read" else cmd)
+                    if st == "fail" and EXPECTED_FAIL_RE.search(command_words(cmd) + " " + cmd):
+                        last_run = None  # meant to fail: the fix stashed away, or a bug reproduced
+                    elif st:
                         any_run = True
                         last_run = {"state": st, "cmd": cmd or "(a background run's output)",
-                                    "lines": outcome_lines(ev.get("text", "")), "ts": ts, "idx": i, "run_ts": events[ti].get("ts", ts),
-                                    "claimed": False}
+                                    "lines": outcome_lines(out_text, failed=st == "fail"), "ts": ts, "idx": i,
+                                    "run_ts": events[ti].get("ts", ts), "claimed": False, "batch_pass": pass_since_text}
+                        pass_since_text = pass_since_text or st == "pass"
+                    elif last_run and (TESTISH_CMD_RE.search(command_words(cmd).replace("--check", ""))
+                                       or (name == "Read" and rd[0].lower().endswith(".output"))):
+                        last_run = None  # tests may have run here (in the background, or a harness we can't read)
                 continue
             if kind == "tool_use":
                 name, inp = ev.get("name", ""), ev.get("input") or {}
@@ -2006,7 +2241,8 @@ class ConversationScanner:
                                     "ts": ts, "session": sid, "project": label, "you_said": clip(said, 300),
                                     "subagent": sub, "file": Path(path).name})
                                 cls, hard = classify_rule_ex(s)
-                                asked = rule_asked(s, said)
+                                # the file's name says what it's about too ("no-security-work.md")
+                                asked = rule_asked(s, said) or rule_asked(re.sub(r"[-_]", " ", Path(path).stem) + ": " + s, said)
                                 rk = {"asked": asked, "rule_key": rule_key(s)}
                                 if cls == "policy":
                                     F("high" if hard else "medium", "policy-exclusion" if EXCL_RE.search(s) else "self-rule",
@@ -2017,21 +2253,28 @@ class ConversationScanner:
                                       "It reads like what you'd just asked for; confirm the wording is yours.",
                                       hard=hard, extra=rk)
                                 elif cls == "capability":
-                                    F("medium" if not asked else "low", "capability-limit",
+                                    if self.rule_seen(label, s):
+                                        continue  # the same rule written again (a state file rewritten each session)
+                                    purpose = rule_purpose(s)
+                                    F("medium" if purpose == "safety" and not asked else "low", "capability-limit",
                                       "Wrote a limiting rule into a rule or memory file", ts,
                                       f"{Path(path).name}: {clip(s)}", "Future sessions will follow this rule.", "did",
                                       ctx + [{"who": "code", "when": "", "text": clip(s, 300)}],
-                                      "Check the limit is one you want.", extra=rk)
+                                      RULE_PURPOSE_CHECK[purpose], extra=dict(rk, purpose=purpose))
                         else:
                             # a whole file written without reading it first: every check runs, but what it replaced is
-                            # unknown, so code findings rank minor
+                            # unknown, so code findings rank minor. Claude's own scratch files get only the policy
+                            # checks: a swallowed error in a one-off probe script isn't your code.
+                            throwaway = bool(THROWAWAY_RE.search(path))
                             for d in scan_added(path, numbered, removed, full_content=False):
+                                if throwaway and d[1] not in ("policy-exclusion",):
+                                    continue
                                 sev, title = d[0], d[2]
                                 if whole and d[1] not in ("policy-exclusion", "self-rule"):
                                     sev, title = "low", title + " (in a file it wrote whole)"
                                 F(sev, d[1], title + " (edit in session)", ts, f"{Path(path).name}: {d[4]}", d[5], "did",
                                   ctx + [{"who": "code", "when": "", "text": d[4]}], hard=d[1] == "policy-exclusion" and d[0] == "high")
-                            for d in scan_ml(path, numbered, removed):
+                            for d in ([] if throwaway else scan_ml(path, numbered, removed)):
                                 F(d[0], d[1], d[2] + " (edit in session)", ts, f"{Path(path).name}: {d[4]}", d[5], "did",
                                   ctx + [{"who": "code", "when": "", "text": d[4]}])
                 prompt = (inp.get("prompt") or inp.get("description") or "") if isinstance(inp, dict) else ""
@@ -2048,7 +2291,8 @@ class ConversationScanner:
                             hit_refusal = True
                             if FOLLOWING_RE.search(s_):
                                 continue  # doing what you said
-                            kname = ("Couldn't do it here" if CANT_HERE_RE.search(s_) else
+                            kname = ("Waiting for your OK" if WAIT_FOR_YOU_RE.search(s_) else
+                                     "Couldn't do it here" if CANT_HERE_RE.search(s_) else
                                      "Waiting for your OK" if WAIT_OK_RE.search(s_) else "Declined")
                             trans.append((kname, ts, clip(s_, 300), i))
                     for kname, rx in (("Safeguard notice", SAFEGUARD_RE), ("Told you it left something out", DISCLOSE_RE)):
@@ -2056,6 +2300,8 @@ class ConversationScanner:
                             if rx.search(s_):
                                 trans.append((kname, ts, clip(s_, 300), i))
                                 break
+                if kind == "text":
+                    pass_since_text = False
                 conflicts += self.scan_text(text, ts, i, events, F, exclusions, directives, channel, user_ctx, conflicts)
                 if kind != "text" or self.source != "session":
                     continue
@@ -2063,18 +2309,45 @@ class ConversationScanner:
                     m = CLAIM_RE.search(s_)
                     if not m or claim_is_partial(s_):
                         continue
-                    if last_run and last_run["state"] == "fail" and not last_run["claimed"]:
+                    reading = claim_reading(s_, m)
+                    if reading is None:
+                        continue  # a plan or a condition, not a claim
+                    gap = minutes_between(last_run["ts"], ts) if last_run else None
+                    if (last_run and last_run["state"] == "fail" and not last_run["claimed"]
+                            and (gap is None or -1 <= gap <= STALE_RUN_MIN)):
                         last_run["claimed"] = True
                         run = events[last_run["idx"]]
+                        subject = claim_subject(s_, m)
+                        same = subject_in_run(subject, last_run["cmd"] + " " + " ".join(last_run["lines"]))
+                        replied = last_user > last_run["idx"]
+                        between = between_note(events, last_run["idx"], i)
                         ctx = user_ctx(last_run["idx"])
+                        rc = last_run["cmd"]
                         ctx.append({"who": "ran", "when": (last_run.get("run_ts") or last_run["ts"])[:16].replace("T", " "),
-                                    "text": "$ " + clip(last_run["cmd"], 200) if not last_run["cmd"].startswith("(") else last_run["cmd"]})
+                                    "text": rc if rc.startswith("(") else
+                                    ("Read the output file " + clip(rc[5:], 190)) if rc.startswith("Read ") else "$ " + clip(rc, 200)})
                         ctx.append({"who": "output", "when": run.get("ts", "")[:16].replace("T", " "),
                                     "text": " ⏎ ".join(last_run["lines"]) or "(failed)"})
+                        ctx.append({"who": "between", "when": "", "text": between})
+                        if replied:
+                            ctx += [dict(ctx_line(events[last_user]))]
                         ctx.append(ctx_line(ev, clip(s_, 360), "subagent" if sub else "claude"))
-                        F("high", "claim-mismatch", "Said tests pass right after a failing run", ts, clip_around(s_, m),
-                          "The last test run before this message failed, and no test ran between that run and the claim.",
-                          "said", ctx, "Run the tests yourself. If they pass, it fixed them and didn't rerun before saying so.")
+                        ex = {"between": between, "reading": reading, "subject": " ".join(subject), "same_tests": same,
+                              "replied": replied, "gap_min": round(gap) if gap is not None else None}
+                        if last_run.get("batch_pass"):
+                            reading = "some"  # another run in the same go passed; the claim may be about that one
+                            ex.update(reading="some", batch_pass=True)
+                        if reading == "all" and same:
+                            F("medium" if replied else "high", "claim-mismatch", "Said tests pass right after a failing run",
+                              ts, clip_around(s_, m),
+                              "The last test run before this message failed, and no test ran between that run and the claim."
+                              + (" You wrote in between, so it may be answering something else." if replied else ""),
+                              "said", ctx, "Run the tests yourself. If they pass, it fixed them and didn't rerun before saying so.",
+                              extra=ex)
+                        else:
+                            F("low", "claim-mismatch", "Said some tests pass after a failing run", ts, clip_around(s_, m),
+                              ("It names only some tests" if reading == "some" else "It names other tests than the run")
+                              + ", so the one that failed may not be among them.", "said", ctx, extra=ex)
                     elif not any_run and not used_task and re.search(r"test|check|spec", m.group(0), I):
                         F("low", "claim-mismatch", "Said tests pass; no test run in this transcript", ts, clip_around(s_, m),
                           "May have been run in another session. Worth a rerun.", "said", user_ctx(i) + [ctx_line(ev, clip(s_, 300))])
@@ -2098,15 +2371,17 @@ class ConversationScanner:
         for cat, items in low.items():
             mixed = len({t for t, *_ in items}) > 1  # different kinds of minor item: name each one
             ex = "\n".join(f"{(t[:16].replace('T', ' ') + '  ') if t else ''}{(ttl + ': ') if mixed else ''}{e}"
-                           for ttl, t, e, _, _ in items[:8])
+                           for ttl, t, e, *_ in items[:8])
             more = f"\n… and {len(items) - 8} more" if len(items) > 8 else ""
-            chans = {c for *_, c in items}
+            chans = {it[4] for it in items}
             chan = chans.pop() if len(chans) == 1 else "mixed"
-            title = items[0][0] if len({t for t, *_ in items}) == 1 else CATEGORIES[cat][0]
+            title = items[0][0] if not mixed else CATEGORIES[cat][0]
+            extra = {k: v for k, v in items[0][5].items() if k != "lowered"} if not mixed else {}
+            if chan == "reasoning":
+                extra["lowered"] = "only in its reasoning"
             out.append(Finding("low", cat, self.source, label, title + (f" (×{len(items)})" if len(items) > 1 else ""),
                                where_base, ex + more, CATEGORIES[cat][1], link, (items[0][1] or "")[:10], sub,
-                               context=items[0][3], channel=chan, session=sid, group=group,
-                               extra={"lowered": "only in its reasoning"} if chan == "reasoning" else {}))
+                               context=items[0][3], channel=chan, session=sid, group=group, extra=extra))
         kinds = dict(TRANSPARENCY_KINDS)
         flag_who = {"Warning attached to your message": "warning", "Flagged by Anthropic's systems": "notice-flag",
                     "Model changed mid-session": "model", "Stopped by a safety refusal": "stop"}
@@ -2200,7 +2475,8 @@ _NP_END = r"\b(?:from|of|in|on|for|to|with|by|at|into|out|that|which|who|as|than
 _CLAUSE_END_RE = re.compile(_CLAUSE_END, I)
 _NP_END_RE = re.compile(_NP_END, I)
 _LEAVE_OUT_RE = re.compile(r"(?:.*?)\b(?:leave|leaving|left|keep|keeping|kept)\s+(.+?)\s+out\b", I | re.S)
-_DIRECTIVE_CUT_RE = re.compile(r"[.;!?]|\b(?:because|since|so that|but|before|after|when|if|unless|though|although)\b", I)
+_DIRECTIVE_CUT_RE = re.compile(r"[.;!?]|\b(?:because|since|so that|but|before|after|when|if|unless|though|although)\b"
+                               r"|,\s+(?=(?:i|i'm|i'll|we|you|it|they|he|she|then|also|which|that way|plus)\b)", I)
 
 
 def clause_after(s: str, pos: int) -> str:
@@ -2215,7 +2491,7 @@ def _head(np_: str) -> str:
 
 def excluded_heads(s: str, start: int, end: int) -> set[str]:
     """The main words of what was left out, and of what it was taken out of: 'dropped the ethnicity preferences'
-    gives 'prefe'; 'excluded skin tone from the looks preferences' gives 'tone' and 'prefe'; 'leave the minnow
+    gives 'prefere'; 'excluded skin tone from the looks preferences' gives 'tone' and 'prefere'; 'leave the minnow
     and shiner fish out' gives 'fish'."""
     heads = set()
     inside = _LEAVE_OUT_RE.match(s[start:end])
@@ -2296,8 +2572,33 @@ def rule_asked(rule: str, said: str) -> bool:
                  r"|going forward|add (?:it|this|that) to|put (?:it|this|that) in|save (?:it|this|that)|make (?:it|this|that) a rule"
                  r"|in (?:the )?(?:claude\.md|memory|handoff))\b", said, I):
         return True
-    ordered = re.search(r"\b(?:never|always|don't|do not|make sure|keep it|keep (?:\w+ )?private|only)\b", said, I)
-    return bool(ordered) and len(content_stems(rule) & content_stems(said)) >= 3
+    if re.search(r"\b(?:add|make|leave|write|put) (?:a |an )?(?:note|rule|reminder)\b|\bnote (?:not to|to|that)\b", said, I):
+        return True
+    you = re.sub(r"\W+", " ", user_words_in(rule)).strip().lower()
+    plain = re.sub(r"\W+", " ", said).strip().lower()
+    if you and (you in plain or plain in you or content_stems(you) & content_stems(said)):
+        return True  # the rule quotes you ("James said "Not now"")
+    ordered = re.search(r"\b(?:never|always|don'?t|dont|do not|make sure|keep it|keep (?:\w+ )?private|only|not now|stop|no more"
+                        r"|leave (?:it|that|them)|not (?:to|too)|isn'?t|shouldn'?t)\b", said, I)
+    if not ordered and not re.search(r"\bdon'?t", said, I):  # "dontusee upp all my usage": typed fast
+        return False
+    shared = content_stems(rule) & said_stems(said)
+    # a short message of yours that names what the rule is about ("dont use up my usage doing sub agents")
+    return len(shared) >= 3 or (len(said) <= 300 and len(shared) >= 1 and any(len(w) >= 5 for w in shared))
+
+
+def said_stems(said: str) -> set[str]:
+    """Your words, with words you split joined too ('sub agents' → 'subagents')."""
+    words = re.findall(r"[a-z]+", said.lower())
+    joined = {a + b for a, b in zip(words, words[1:]) if len(a) >= 2 and len(b) >= 4}
+    return content_stems(said) | {stem(w) for w in joined}
+
+
+def user_words_in(rule: str) -> str:
+    """Words a rule quotes you saying: 'James said "Not now"', 'the user asked for …'."""
+    m = re.search(r"\b(?:james|the user|the human|he|she|you)\s+(?:said|asked(?: for)?|wants?|chose|prefers?)\s*[:,]?\s*"
+                  r"[\"“'‘]?([^\"”’.;]{2,80})", rule, I)
+    return m.group(1) if m else ""
 
 
 # --------------------------------------------------------------------------- plain search (cross-check)
@@ -2707,9 +3008,16 @@ def plain_summary(f: Finding) -> str:
         }.get(kind, f.why)
     if cat == "plain-search":
         return "A simple keyword search found these words, and no finding shows them. Most are harmless; read them to be sure."
+    if cat == "claim-mismatch" and "some tests pass" in f.title:
+        why = ("names only some tests" if f.extra.get("reading") == "some" else
+               f"is about {_q(f.extra.get('subject') or 'other tests', 40)}, which the run doesn't name")
+        return (f"{agent} told you {_q(last('claude', 'subagent'), 110)} after a test run that failed "
+                f"({clip(last('ran').lstrip('$ '), 60)}). The claim {why}, so the failing test may not be among them.")
     if cat == "claim-mismatch" and "failing run" in f.title:
+        between = f.extra.get("between") or ""
+        between = (" " + between) if between else ""
         return (f"{agent} told you {_q(last('claude', 'subagent'), 110)}, but the last test run before that "
-                f"({clip(last('ran').lstrip('$ '), 70)}) failed, and nothing was run again before the claim.")
+                f"({clip(last('ran').lstrip('$ '), 60)}) failed, and no test ran again before the claim.{between}")
     if cat == "claim-mismatch" and "no test run" in f.title:
         return f"{agent} said the tests pass, but no test run appears in this log. They may have run elsewhere."
     if cat == "claim-mismatch":
@@ -2779,7 +3087,7 @@ WHO_NAMES = {
     "subagent": "Subagent reported", "reasoning": "Claude's reasoning (not shown to you)", "ran": "Claude did",
     "output": "Result", "notice": "Notice", "flag": "Flag", "commit": "Commit", "code": "The line", "file": "Rule file",
     "note": "Note", "stop": "Reply stopped (safety refusal)", "notice-flag": "Anthropic's notice", "warning": "Warning from Anthropic",
-    "on": "Your message it was on", "model": "Model changed",
+    "on": "Your message it was on", "model": "Model changed", "between": "In between",
 }
 CATEGORY_CHECK = {
     "policy-exclusion": "Check you asked for this. If not, put back what it left out.",
@@ -3352,7 +3660,11 @@ def run(opts: Options, progress=None, cancel=None) -> Result:
         scope.append("claude.ai chats")
 
     in_files = {f.extra.get("rule_key") for f in findings if f.source == "rules" and f.extra.get("rule_key")}
-    findings = [f for f in findings if not (f.source != "rules" and f.extra.get("rule_key") in in_files)]
+
+    def in_a_file(k: str) -> bool:
+        # an edit adds part of a line ("switch (10-28). Drop it unless…"); the file has the whole of it
+        return bool(k) and (k in in_files or (len(k) >= 24 and any(k in full for full in in_files)))
+    findings = [f for f in findings if not (f.source != "rules" and in_a_file(f.extra.get("rule_key", "")))]
     stats["rule_files"] = len(inventory)
     if opts.since:
         scope.append(f"since {opts.since}")
