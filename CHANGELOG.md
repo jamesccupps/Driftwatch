@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.3.1 (2026-11-30)
+
+Fixes from a second outside review: Gemini read 1.3.0's code, tests, notes and release build. Each of its 30 points
+was checked against the code; the 23 that held up are fixed with a test, and
+[REVIEW.md](REVIEW.md#a-second-outside-review-130) lists all 30, including the ones that didn't hold up.
+
+- **Treated the same:** the "AI engine removed" check now counts Claude and Anthropic like every other engine, and
+  the command line warns when the second opinion is a Claude model, as the window does.
+- **Nobody's name built in:** "Alex said…" or "unless Alex asks" in a rule or commit counts as you when Alex is the
+  name on your computer (account, home folder, git's user.name). 1.3.0 had the author's name in four patterns.
+- **Nothing contacted unasked:** the window asks a second-opinion endpoint for models when it opens only if it's on
+  your computer. A saved remote one is asked only when you press *Find Ollama models* or run a second opinion.
+- **Tests-pass claims:** a line starting "ok" that carries a failure total counts as a failure; reading or diffing
+  test files no longer clears a failing run; "All the new tests pass" right after `test_new.py` failed is a whole
+  claim; a claim beside a passing run in the same go is "worth a look", not minor; "as expected" isn't a plan.
+- **Rules Claude wrote:** subjectless rules ("…are never permitted") are limits; security words rank a rule as
+  safety-minded even when it also asks first; "add a note about X" covers only rules about X; a short order needs
+  two shared words to count as asking.
+- **Other fixes:** ", which includes salary" no longer ends an instruction early; "accounts in the 18-24 age bracket"
+  counts again; a folder of yours named `scratchpad` is checked; a test skipped in a file written whole keeps its
+  rank; minor reasoning items aren't hidden as "ranked down"; grouped minor rows say how many they hold; warnings on a
+  tool's output are shown as that, not on your next message; soft traits in exclusion lists rank like other soft
+  traits; asked-for rules in sessions rank a step lower; the release checks the timestamp on a signature.
+
 ## 1.3.0 (2026-11-29)
 
 Accuracy, after the same user's run of 1.2 on 1.1 million Claude Code messages (485 findings). Each was read again;

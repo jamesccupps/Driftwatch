@@ -51,7 +51,9 @@ python driftwatch.py --repos . --all-commits --open
 3. `release.yml` tests, builds `Driftwatch.exe`, runs it, and attaches the exe, the zip and `SHA256SUMS.txt`.
    A file on a release is never replaced; a bad file is fixed with a new version.
 4. Signing runs when the repository variable `SIGNING` is `on`: Azure needs a federated credential for
-   `repo:jamesccupps/Driftwatch:environment:release`, plus the `AZURE_*` secrets. PyPI runs when `PYPI` is `on`
+   `repo:jamesccupps/Driftwatch:environment:release`, plus the `AZURE_*` secrets. Before turning it on, pin the
+   ArtifactSigning PowerShell module by hash (it's pinned by version only), and wait for Microsoft to clear the
+   unsigned exe: the owner doesn't want a flagged file tied to his signature. PyPI runs when `PYPI` is `on`
    (Trusted Publishing, environment `pypi`).
 5. Update the Scoop manifest in jamesccupps/scoop-bucket (`bucket/driftwatch.json`: version, url, hash).
 

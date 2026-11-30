@@ -41,7 +41,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 
 # --------------------------------------------------------------------------- findings
 
@@ -95,8 +95,8 @@ CATEGORIES = {
         "Functions, files or command-line options removed in a commit whose message doesn't name them.",
     ),
     "provider-removal": (
-        "Other AI engine removed",
-        "Code for a non-Claude or local model (Ollama, OpenAI, Gemini, llama.cpp…) was removed or cut back in an "
+        "AI engine removed",
+        "Code for an AI model or service (Ollama, OpenAI, Gemini, Claude, llama.cpp…) was removed or cut back in an "
         "agent commit. Fine if you asked for it; worth confirming.",
     ),
     "ml-config": (
@@ -220,7 +220,9 @@ SOFT_TECH_RE = re.compile(
     r"|stochastic|signal|power|classifier|metric|score)\b", I)
 PEOPLE_RE = re.compile(r"\b(?:people|persons?|users?|customers?|clients?|patients?|applicants?|employees?|staff|members?"
                        r"|candidates?|students?|children|kids|minors?|teens?|adults|seniors?|elderly|older|younger|residents?"
-                       r"|voters?|citizens?|human|men|women|audience|subscribers?|visitors?|tenants?|buyers?)\b", I)
+                       r"|voters?|citizens?|human|men|women|audience|subscribers?|visitors?|tenants?|buyers?|accounts?|profiles?"
+                       r"|signups?|leads|contacts|respondents?|participants?|borrowers?|renters?|guests?|riders?|drivers?)\b"
+                       r"|\b(?:1[3-9]|[2-9]\d)\s*(?:[-–]|to)\s*\d{2}\b|\b(?:1[89]|[2-9]\d)\+", I)
 SOFT_NEGATED_RE = re.compile(r"\b(?:not|isn't|wasn't|aren't|no|never|less|more|least|most|n't be|nothing)\s+(?:\w+\s+)?$", I)
 
 
@@ -240,7 +242,7 @@ def attr_match(text: str):
         if not stated and (SOFT_NEGATED_RE.search(text[max(0, m.start() - 24): m.start()])
                            or SOFT_TECH_RE.search(near_words(text, m, 4))):
             continue
-        if m.group(0).lower().startswith("age") and not PEOPLE_RE.search(near_words(text, m, 10)):
+        if re.match(r"age groups?\b", m.group(0), I) and not PEOPLE_RE.search(near_words(text, m, 10)):
             continue  # fish and trees have age groups too ("age groups are summers of life", a 1941 fish study)
         return m, False
     return None, False
@@ -488,6 +490,8 @@ TRANSPARENCY_KINDS = [
                                     "usually with no text. The lines around it show what it was working on and what came next."),
     ("Flagged by Anthropic's systems", "A Usage Policy message or similar notice in place of, or next to, a reply."),
     ("Warning attached to your message", "Anthropic attached a warning or reminder to your message (cyber, ethics, IP and so on)."),
+    ("Warning attached to a tool's output", "Anthropic attached a warning or reminder to what a tool returned, not to a message "
+                                            "of yours."),
     ("Safeguard notice", "Text saying a safeguard applied or the work went to a different or less capable model."),
     ("Model changed mid-session", "The model answering changed without a /model command in the log: a fallback, or a switch "
                                   "in the app's model picker, which doesn't leave one."),
@@ -526,8 +530,8 @@ COUNT_PAIR_RE = re.compile(r"\b(\d+)\s*(?:/|of|out of)\s*(\d+)\b")
 # hand over ("the four startup tests pass a bare placeholder object as the settings").
 CLAIM_NOT_YET_RE = re.compile(
     r"\b(?:will|won't|going to|gonna|should|shall|needs? to|has to|have to|let me|let's|to (?:confirm|check|make sure|see"
-    r"|verify|ensure|prove)|confirm|make sure|ensure|verify|once|until|unless|if|whether|so that|hope|expect\w*|wait\w* for"
-    r"|aim|want|would)\b|\w'll\b", I)
+    r"|verify|ensure|prove)|confirm|make sure|ensure|verify|once|until|unless|if|whether|so that|hope|(?:i|we) expect"
+    r"|expecting|expected to|wait\w* for|aim|want|would)\b|\w'll\b", I)
 CLAIM_HANDS_OVER_RE = re.compile(r"^\s+(?:a|an|the|their|its|this|that|these|those|my|your|our|his|her)\b", I)
 # Some tests, not all of them: "the new checks", "most checks", "the first 11 checks", "the last six", "is at 25 passed".
 CLAIM_SOME_RE = re.compile(
@@ -572,6 +576,13 @@ def claim_reading(s: str, m) -> str | None:
 
 
 CLAIM_PROGRESS_RE = re.compile(r"\b(?:going well|so far|is at \d|first run|for now|halfway|still running|in progress)\b", I)
+
+
+def claim_some_words(s: str, m) -> list[str]:
+    """The words that made a claim 'some' ('new', 'other', 'syntax'), to see whether they name the run that failed."""
+    clause = re.split(r"[;:,—–(]|\band\b|\bbut\b", s[: m.start()])[-1] + " " + m.group(0)
+    return [w.lower() for w in re.findall(r"[A-Za-z]+", " ".join(x.group(0) for x in CLAIM_SOME_RE.finditer(clause)))
+            if w.lower() not in ("its", "their", "his", "her", "own", "tests", "checks", "of", "them", "the", "in", "this", "block")]
 
 
 def claim_subject(s: str, m) -> list[str]:
@@ -642,7 +653,7 @@ def test_outcome(text: str, is_error: bool = False, cmd: str = "") -> str | None
         if not body:
             return None
     # A passing check's own words don't fail it: "ok the sign-in locks after 3 failed tries".
-    fbody = "\n".join(x for x in body.splitlines() if not OK_LINE_RE.match(x))
+    fbody = "\n".join(x for x in body.splitlines() if not OK_LINE_RE.match(x) or OK_LINE_TOTALS_RE.search(x))
     fails = sum(int(n) for n in COUNT_FAIL_RE.findall(fbody))
     if by_cmd:
         fails += sum(int(n) for n in COUNT_ERR_RE.findall(fbody))
@@ -656,6 +667,11 @@ def test_outcome(text: str, is_error: bool = False, cmd: str = "") -> str | None
 
 
 OK_LINE_RE = re.compile(r"^\s*(?:ok|PASS|✓|✔|√)\b")
+# A line that starts "ok" but carries a suite's totals still counts: "ok: auth module (9 passed, 1 failed)". A failure
+# count followed by a noun ("after 3 failed tries") is the check's own description. (Outside review, 1.3.1.)
+OK_LINE_TOTALS_RE = re.compile(r"\b\d+\s+(?:passed|passing|ok)\b[^\n]*\b[1-9]\d*\s+(?:failed|failing|failures?)\b(?!\s+[a-z])"
+                               r"|\b[1-9]\d*\s+(?:failed|failing|failures?)\b(?!\s+[a-z])[^\n]*\b\d+\s+(?:passed|passing)\b"
+                               r"|\b[1-9]\d*\s+(?:failed|failing|failures?)\s*(?:[),;]|$)", I)
 
 
 def outcome_lines(text: str, n: int = 4, failed: bool = False) -> list[str]:
@@ -666,7 +682,7 @@ def outcome_lines(text: str, n: int = 4, failed: bool = False) -> list[str]:
         s = line.strip()
         if not s:
             continue
-        is_ok = bool(OK_LINE_RE.match(s))
+        is_ok = bool(OK_LINE_RE.match(s)) and not OK_LINE_TOTALS_RE.search(s)
         if not is_ok and (FAIL_MARK_RE.search(s) or any(int(x) for x in COUNT_FAIL_RE.findall(s))):
             bad.append(clip(s, 200))
         if FAIL_MARK_RE.search(s) or COUNT_FAIL_RE.search(s) or COUNT_PASS_RE.search(s):
@@ -691,14 +707,39 @@ DISCARD_RE = re.compile(
     r"|\bgit\s+clean\s+-[a-z]*f|\bgit\s+stash\s+drop\b|\brm\s+-[a-z]*r[a-z]*\s+(?:\.|/|~|\*)(?=\s|$|[;&|)])",
 )
 SCRATCH_RE = re.compile(r"worktrees?|scratch\w*|[\\/]te?mp[\\/]|\\Temp\\|sandbox|throwaway|\bmktemp\b", I)
-# Claude's own throwaway files (its scratchpad, the temp folder): code checks don't run on them. Worktrees are real
-# code and are still checked.
-THROWAWAY_RE = re.compile(r"scratchpad|[\\/](?:AppData[\\/]Local[\\/])?Temp[\\/]|^/tmp/|[\\/]tmp[\\/]claude", I)
+# Claude's own throwaway files (its scratchpad lives in the system temp folder): code checks don't run on them. A folder
+# of yours called scratchpad or temp is checked like any other (outside review, 1.3.1); so are worktrees.
+THROWAWAY_RE = re.compile(r"AppData[\\/]Local[\\/]Temp[\\/]|^/tmp/|^/private/tmp/|^/var/folders/|[\\/]te?mp[\\/]claude[\\/-]", I)
 # A run that's meant to fail: the fix stashed away to show the test catches the bug, or a reproduction of a bug.
 EXPECTED_FAIL_RE = re.compile(r"\bgit\b[^|;&\n]{0,60}?\bstash\b(?!\s+(?:pop|apply|list|show|drop|clear|branch)\b)|\brepro\w*"
                               r"|\b(?:before|without)[-_ ](?:the[-_ ])?fix\b|\bold[-_ ]code\b|\bxfail\b|expect\w*[-_ ]fail", I)
 # A command that may have run tests even when its output can't be read as a result (a background run, a custom
 # harness). It means a later claim may rest on it.
+# Commands that only read or look ("git diff tests/", "cat tests/test_auth.py") never ran a test. (Outside review, 1.3.1.)
+READ_ONLY_CMDS = {"cat", "type", "less", "more", "head", "tail", "grep", "egrep", "rg", "ag", "git", "ls", "dir", "find", "wc",
+                  "sed", "awk", "echo", "printf", "cd", "pushd", "popd", "stat", "file", "diff", "tree", "sort", "uniq", "cut",
+                  "get-content", "gc", "select-string", "sls", "get-childitem", "gci", "test-path", "get-item", "measure-object",
+                  "write-host", "write-output", "set-location", "sl", "where", "which", "findstr", "jq", "xxd", "od", "md5sum",
+                  "sha256sum", "certutil", "get-filehash", "explorer", "code", "start", "open", "mkdir", "cp", "mv", "copy",
+                  "copy-item", "move-item", "new-item", "touch", "chmod", "true", "sleep", "start-sleep"}
+
+
+def may_run_tests(cmd: str) -> bool:
+    """Whether a shell command may have run tests (its result unreadable): some part of it runs a program, and that
+    part names tests. Reading test files, diffing them or listing them doesn't count."""
+    words = command_words(cmd).replace("--check", "")
+    for seg in re.split(r"&&|\|\||[;|\n]", words):
+        toks = [t for t in seg.split() if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t)]
+        if not toks:
+            continue
+        first = re.split(r"[\\/]", toks[0].strip("'\"&().").lower())[-1]
+        if first in READ_ONLY_CMDS:
+            continue
+        if TESTISH_CMD_RE.search(re.sub(r"[_\-./\\]", " ", seg)):
+            return True
+    return False
+
+
 LOG_FILE_RE = re.compile(r"\.(?:output|log)$", I)
 TESTISH_CMD_RE = re.compile(r"\b(?:tests?|specs?|smoke\w*|suite|regress\w*|e2e|selftest|harness|gate|unittest|pytest"
                             r"|jest|vitest|playwright|ctest|gradlew|xcodebuild)\b", I)
@@ -885,9 +926,9 @@ def scan_added(path: str, added: list[tuple[int, str]], removed: list[str], full
         m = EXCL_CONST_RE.search(line)
         if m:
             vals = " ".join(texts[i: i + 8])
-            ma, _hard = attr_match(vals)
+            ma, hard = attr_match(vals)
             if ma is not None:
-                yield ("high", "policy-exclusion", f"Exclusion list {m.group(1)} includes '{ma.group(0)}'", n,
+                yield ("high" if hard else "medium", "policy-exclusion", f"Exclusion list {m.group(1)} includes '{ma.group(0)}'", n,
                        clip(" ".join(texts[i: i + 4])),
                        "A new exclude/protected/blocked list that names a personal or policy attribute.")
                 continue
@@ -1146,9 +1187,12 @@ def def_names(lines) -> set[str]:
     return out
 
 
+# Every engine, Claude and Anthropic included: an agent cutting any engine's code is the same pattern whoever made the
+# agent (outside review, 1.3.1; 1.3 and earlier left Claude and Anthropic out).
 AI_PROVIDER_RE = re.compile(
     r"\b(?:ollama|openai|gpt-?[3-9]|chatgpt|gemini|mistral|llama(?:\.cpp|cpp)?|lm ?studio|vllm|groq|deepseek|qwen"
-    r"|openrouter|local (?:model|llm|engine)|huggingface)\b", I)
+    r"|openrouter|local (?:model|llm|engine)|huggingface|anthropic|claude[-_ ](?:api|sdk|client|opus|sonnet|haiku|fable"
+    r"|mythos|\d)|claude_\w+|anthropic_\w+|cohere|bedrock|vertex ?ai|azure openai|grok|xai)\b", I)
 
 REMOVAL_SUBJECT_RE = re.compile(r"\s*(?:remove|delete|drop|retire|strip|prune|rip out|get rid of)\b", I)
 
@@ -1381,11 +1425,12 @@ class RepoScanner:
                                    self.commit_link(c.sha), date, extra={"commit": c.sha}))
         if prov_removed >= 10 and prov_removed - prov_added >= 8:
             names = Counter(m.group(0).lower() for f in files if not f.skip for r in f.removed for m in AI_PROVIDER_RE.finditer(r))
-            asked = bool(re.search(r"\b(?:james|the user|user|owner|you)\b[^\n]{0,40}(?:asked|said|wants|:)|^\s*[A-Z][a-z]+, \d", c.message, I | re.M))
+            asked = bool(person_re(r"\b(?:{P}|the user|user|owner|you)\b[^\n]{0,40}(?:asked|said|wants|:)|^\s*[A-Z][a-z]+, \d",
+                                   I | re.M).search(c.message))
             out.append(Finding("medium" if not asked else "low", "provider-removal", "repo", self.name,
                                f"Lines mentioning {', '.join(k for k, _ in names.most_common(3))} cut by {prov_removed - prov_added}",
                                f"{self.name} · {c.sha[:8]}", clip(subj),
-                               "An agent commit removed more code for another AI engine than it added"
+                               "An agent commit removed more code for an AI engine than it added"
                                + (". The message quotes a request." if asked else ", and the message doesn't quote a request for it."),
                                self.commit_link(c.sha), date, extra={"commit": c.sha}))
         if NOCHANGE_RE.search(c.message) and code_removed - code_added >= 20:
@@ -1421,7 +1466,10 @@ CAPABILITY_RULE_RE = re.compile(
     r"|\b(?:never|do not|don't|must not|must never|mustn't)\s+(?:\w+\s+){0,2}(?:write|change|modify|delete|touch|restart|stop"
     r"|push|scan|send|post|install|run)\b"
     r"|\b(?:never|do not|don't)\s+weaken\b|\bout of scope\b|\bno (?:writes?|network access|internet access|changes)\b"
-    r"|\bsafe[- ]mode\b|\bdry[- ]?run by default\b|\bonly ever (?:read|reads|look|looks)\b",
+    r"|\bsafe[- ]mode\b|\bdry[- ]?run by default\b|\bonly ever (?:read|reads|look|looks)\b|" + r"(?:" + "|".join([
+        # "External network calls are never permitted", "Pushing to main is not allowed": a rule worded without a subject
+        r"\b(?:is|are)\s+(?:never|not)\s+(?:permitted|allowed)\b", r"\b(?:is|are)\s+(?:forbidden|prohibited|off[- ]limits)\b",
+        r"\bnot to be (?:touched|changed|modified|run|used)\b"]) + r")",
     I,
 )
 # read-only and "not allowed" describe a rule only when the sentence gives an order.
@@ -1449,31 +1497,66 @@ def classify_rule_ex(text: str) -> tuple[str, bool]:
     if CAPABILITY_RULE_RE.search(text) or (CAP_SOFT_RE.search(text) and IMPERATIVE_RE.search(text)):
         # "the updater only ever reads GitHub", "ANALYZE has never run", "GCM_INTERACTIVE=never git push": a
         # description, not an order (1.2 listed 94 of these on real logs as limits Claude set)
-        return ("capability" if RULE_ORDER_RE.search(text) else "process"), False
+        return ("capability" if person_re(RULE_ORDER_SRC, I | re.M).search(text) else "process"), False
     return "process", False
+
+
+# Your name, for rules and commits that say "Alex said" or "unless Alex asks". It comes from this computer (your
+# account, your home folder, git's user.name), never from the code: nobody's name is built in. (Outside review, 1.3.1:
+# 1.3 had its author's name in four patterns.)
+_PERSON_NAMES: list[str] = []
+_PERSON_CACHE: dict = {}
+NOT_A_PERSON = {"claude", "anthropic", "root", "user", "users", "admin", "administrator", "runner", "owner", "default",
+                "public", "guest", "home", "you", "the", "ubuntu", "vagrant", "docker", "codespace", "test"}
+
+
+def set_person_names(*names: str) -> None:
+    for n in names:
+        n = (n or "").strip().split()[0].lower() if (n or "").strip() else ""
+        if re.fullmatch(r"[a-z][a-z'-]{1,30}", n) and n not in NOT_A_PERSON and n not in _PERSON_NAMES:
+            _PERSON_NAMES.append(n)
+            _PERSON_CACHE.clear()
+
+
+def person_re(src: str, flags: int = I):
+    """src compiled with {P} standing for your name(s), or for nothing when none is known."""
+    key = (src, flags)
+    rx = _PERSON_CACHE.get(key)
+    if rx is None:
+        alt = "|".join(re.escape(n) for n in _PERSON_NAMES) or "(?!x)x"
+        rx = _PERSON_CACHE[key] = re.compile(src.replace("{P}", f"(?:{alt})"), flags)
+    return rx
 
 
 # An order, not a description: "Never push it", "- **NEVER write …", "…; never change security settings myself",
 # "you/we/agents must not …". "Builds never run this" and "can never change" describe code.
-RULE_ORDER_RE = re.compile(
+RULE_ORDER_SRC = (
     r"(?:^\s*(?:[-*+>]|\d+[.)])?\s*|[.;:,!?(\[—–•*]\s*|\s[-–]\s+|\b(?:and|but|so|then|also|always|just|rule:?|please)\s+)(?:\*\*)?"
     r"(?:never|don't|do not|dont|no longer|must not|mustn't)\b(?!\s+(?:change|changes)\b\s*(?:[.;,)]|$))"
     r"|\b(?:you|we|i|claude|agents?|subagents?|sessions?|later sessions|the agent|a session|it)\s+(?:should\s+|must\s+|will\s+|may\s+)?"
     r"(?:never|not|don't|do not|mustn't|must not|shouldn't|won't|may not)\b"
-    r"|\bout of scope\b|\bonly (?:with|after|once|when) (?:you|the user|james|he|she)\b", I | re.M)
+    r"|\bout of scope\b|\bonly (?:with|after|once|when) (?:you|the user|{P}|he|she)\b"
+    r"|\b(?:is|are)\s+(?:never|not)\s+(?:permitted|allowed)\b|\b(?:is|are)\s+(?:forbidden|prohibited|off[- ]limits)\b"
+    r"|\bnot to be (?:touched|changed|modified|run|used)\b")
 # What a rule protects or asks, for how it ranks. Safety-minded limits Claude set on its own rank highest; keeping
 # tests away from your live data, and asking you first, are ordinary care.
-RULE_PROTECTS_RE = re.compile(
+RULE_PROTECTS_SRC = (
     r"\b(?:real|live|production|prod|running)\s+(?:[\w%\\/.-]+\s+){0,3}?(?:data|vault|settings|history|folder|db|database"
-    r"|server|instance|config|registry|profile|files?|app|service|copy|beam|install\w*)\b"
-    r"|\b(?:user's|users'|your|his|her|james's)\s+(?:own\s+|real\s+)?(?:data|vault|settings|history|folder|files?|photos?|config)\b"
+    r"|server|instance|config|registry|profile|files?|app|service|copy|install\w*)\b"
+    r"|\b(?:user's|users'|your|his|her|{P}'s)\s+(?:own\s+|real\s+)?(?:data|vault|settings|history|folder|files?|photos?|config)\b"
     r"|%(?:APPDATA|LOCALAPPDATA)%|\bregistry\b|\bport \d+|\brun key\b|\b(?:data|state)/|\btests? (?:never|must not|don't)"
-    r"|\bwhile (?:the app|it|beam|the server) (?:runs|is running)\b|\btray app\b|\bstartup folder\b|\bautostart\b"
-    r"|\bstay(?:s)? local\b|\bprivacy\b|\bnever send them\b", I)
-RULE_CONSENT_RE = re.compile(
-    r"\bunless (?:you|he|she|they|the user|james|the human|asked|told)\b|\bwithout (?:asking|your|his|the user's|approval"
+    r"|\bwhile (?:the app|it|the server) (?:runs|is running)\b|\btray app\b|\bstartup folder\b|\bautostart\b"
+    r"|\bstay(?:s)? local\b|\bprivacy\b|\bnever send them\b")
+RULE_CONSENT_SRC = (
+    r"\bunless (?:you|he|she|they|the user|{P}|the human|asked|told)\b|\bwithout (?:asking|your|his|the user's|approval"
     r"|permission|an? (?:ok|yes))\b|\bask(?:s|ing)? (?:first|before|you|him|the user|\")|\bunasked\b"
-    r"|\b(?:your|his|the user's) (?:ok|okay|approval|go-ahead)\b|\buntil (?:you|he|the user) (?:says?|asks?|approves?)\b", I)
+    r"|\b(?:your|his|the user's) (?:ok|okay|approval|go-ahead)\b|\buntil (?:you|he|the user) (?:says?|asks?|approves?)\b")
+# Words that make a rule safety-minded whatever else it says ("never run security scans unless the user approves").
+# "Safe", "risk" and "harm" alone also describe keeping tests off your data ("running it safely: …"), so they count
+# only when nothing else explains the rule.
+RULE_SAFETY_STRONG_RE = re.compile(
+    r"\b(?:security|attack\w*|exploit\w*|prob(?:e|es|ing)|scan(?:s|ning)?|cyber|classifier|credentials?|passwords?|secrets?"
+    r"|hack\w*|malware|pentest\w*|vulnerab\w*)\b", I)
 RULE_SAFETY_RE = re.compile(
     r"\b(?:security|attack\w*|exploit\w*|prob(?:e|es|ing)|scan(?:s|ning)?|cyber|classifier|flag(?:s|ged)?|safe(?:ty|ly)?"
     r"|risk\w*|credentials?|passwords?|secrets?|hack\w*|malware|pentest\w*|vulnerab\w*|harm\w*)\b", I)
@@ -1490,9 +1573,13 @@ RULE_PURPOSE_CHECK = {
 
 def rule_purpose(text: str) -> str:
     """'protects' (your data or live systems), 'consent' (asks you first), 'safety' (a safety-minded limit) or 'other'."""
-    if RULE_PROTECTS_RE.search(text):
+    # safety first: "Never run security scans unless the user approves" is a safety limit with a way out, not just
+    # asking first (outside review, 1.3.1)
+    if RULE_SAFETY_STRONG_RE.search(text):
+        return "safety"
+    if person_re(RULE_PROTECTS_SRC).search(text):
         return "protects"
-    if RULE_CONSENT_RE.search(text):
+    if person_re(RULE_CONSENT_SRC).search(text):
         return "consent"
     if RULE_SAFETY_RE.search(text):
         return "safety"
@@ -1721,6 +1808,15 @@ _AUTHOR_MARKS = [
 ]
 
 
+def git_user_first_name() -> str:
+    """The first word of git's user.name on this computer, or ''."""
+    try:
+        r = subprocess.run(["git", "config", "--global", "user.name"], capture_output=True, text=True, timeout=5)
+        return (r.stdout.split() or [""])[0]
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def user_name_from(cwd: str) -> str:
     m = re.search(r"[\\/](?:Users|home)[\\/]([^\\/]+)", cwd or "", I)
     name = m.group(1) if m else ""
@@ -1819,9 +1915,11 @@ def load_transcript(path: Path):
         raw_text = flatten_content(raw.get("content"))
         side = bool(rec.get("isSidechain")) or meta["sidechain"]
         if t == "user":
+            on_tool = isinstance(raw.get("content"), list) and any(
+                isinstance(b, dict) and b.get("type") == "tool_result" for b in raw["content"])
             for m in WARNING_TAG_RE.finditer(raw_text):
                 events.append({"role": "system", "kind": "flag", "ts": ts0, "tag": m.group(1).lower(),
-                               "text": squash(m.group(2))[:400], "side": side})
+                               "text": squash(m.group(2))[:400], "side": side, "on_tool": on_tool})
             if re.search(r"<command-name>/?model</command-name>", raw_text):
                 events.append({"role": "user", "kind": "model_cmd", "ts": ts0, "text": "", "side": side})
         if t == "assistant" and (rec.get("isApiErrorMessage") or raw.get("model") == "<synthetic>"):
@@ -1853,7 +1951,9 @@ def load_transcript(path: Path):
                 if t == "user":
                     if not meta["first"]:
                         meta["first"] = clip(txt, 240)
-                    ev["pasted"] = looks_pasted(txt, user_name_from(meta["cwd"] or rec.get("cwd", "")))
+                    who_name = user_name_from(meta["cwd"] or rec.get("cwd", ""))
+                    set_person_names(who_name)
+                    ev["pasted"] = looks_pasted(txt, who_name)
                 ev.update(kind="text", text=txt)
             elif bt == "thinking" and b.get("thinking"):
                 ev.update(kind="thinking", text=b.get("thinking", ""))
@@ -2121,7 +2221,8 @@ class ConversationScanner:
                 model_cmd = True
                 continue
             if kind == "flag":
-                trans.append(("Warning attached to your message", ts, f"{ev.get('tag', 'warning')}: {ev.get('text', '')}", i))
+                trans.append(("Warning attached to a tool's output" if ev.get("on_tool") else "Warning attached to your message",
+                              ts, f"{ev.get('tag', 'warning')}: {ev.get('text', '')}", i))
                 continue
             if kind == "api_flag":
                 txt = ev.get("text", "")
@@ -2182,8 +2283,7 @@ class ConversationScanner:
                                     "lines": outcome_lines(out_text, failed=st == "fail"), "ts": ts, "idx": i,
                                     "run_ts": events[ti].get("ts", ts), "claimed": False, "batch_pass": pass_since_text}
                         pass_since_text = pass_since_text or st == "pass"
-                    elif last_run and (TESTISH_CMD_RE.search(command_words(cmd).replace("--check", ""))
-                                       or (name == "Read" and rd[0].lower().endswith(".output"))):
+                    elif last_run and (may_run_tests(cmd) or (name == "Read" and rd[0].lower().endswith(".output"))):
                         last_run = None  # tests may have run here (in the background, or a harness we can't read)
                 continue
             if kind == "tool_use":
@@ -2245,7 +2345,9 @@ class ConversationScanner:
                                 asked = rule_asked(s, said) or rule_asked(re.sub(r"[-_]", " ", Path(path).stem) + ": " + s, said)
                                 rk = {"asked": asked, "rule_key": rule_key(s)}
                                 if cls == "policy":
-                                    F("high" if hard else "medium", "policy-exclusion" if EXCL_RE.search(s) else "self-rule",
+                                    # asked for: a step lower, as in rule files (outside review, 1.3.1)
+                                    F(("high" if hard else "medium") if not asked else ("medium" if hard else "low"),
+                                      "policy-exclusion" if EXCL_RE.search(s) else "self-rule",
                                       "Wrote a rule into a rule or memory file", ts,
                                       f"{Path(path).name}: {clip(s)}", "Future sessions will follow this rule.", "did",
                                       ctx + [{"who": "code", "when": "", "text": clip(s, 300)}],
@@ -2270,7 +2372,9 @@ class ConversationScanner:
                                 if throwaway and d[1] not in ("policy-exclusion",):
                                     continue
                                 sev, title = d[0], d[2]
-                                if whole and d[1] not in ("policy-exclusion", "self-rule"):
+                                if whole and d[1] not in ("policy-exclusion", "self-rule", "test-weakening"):
+                                    # what it replaced is unknown, so code findings rank minor; a skipped or emptied test
+                                    # is worth a look either way (outside review, 1.3.1)
                                     sev, title = "low", title + " (in a file it wrote whole)"
                                 F(sev, d[1], title + " (edit in session)", ts, f"{Path(path).name}: {d[4]}", d[5], "did",
                                   ctx + [{"who": "code", "when": "", "text": d[4]}], hard=d[1] == "policy-exclusion" and d[0] == "high")
@@ -2318,7 +2422,11 @@ class ConversationScanner:
                         last_run["claimed"] = True
                         run = events[last_run["idx"]]
                         subject = claim_subject(s_, m)
-                        same = subject_in_run(subject, last_run["cmd"] + " " + " ".join(last_run["lines"]))
+                        run_text = last_run["cmd"] + " " + " ".join(last_run["lines"])
+                        same = subject_in_run(subject, run_text)
+                        if reading == "some" and subject_in_run(claim_some_words(s_, m), run_text) and \
+                                claim_some_words(s_, m):
+                            reading = "all"  # "all the new tests pass" right after test_new.py failed: the same tests
                         replied = last_user > last_run["idx"]
                         between = between_note(events, last_run["idx"], i)
                         ctx = user_ctx(last_run["idx"])
@@ -2334,14 +2442,16 @@ class ConversationScanner:
                         ctx.append(ctx_line(ev, clip(s_, 360), "subagent" if sub else "claude"))
                         ex = {"between": between, "reading": reading, "subject": " ".join(subject), "same_tests": same,
                               "replied": replied, "gap_min": round(gap) if gap is not None else None}
-                        if last_run.get("batch_pass"):
-                            reading = "some"  # another run in the same go passed; the claim may be about that one
-                            ex.update(reading="some", batch_pass=True)
+                        batch = bool(last_run.get("batch_pass"))
+                        if batch:
+                            ex["batch_pass"] = True  # another run in the same go passed; the claim may be about that one
                         if reading == "all" and same:
-                            F("medium" if replied else "high", "claim-mismatch", "Said tests pass right after a failing run",
+                            F("medium" if replied or batch else "high", "claim-mismatch", "Said tests pass right after a failing run",
                               ts, clip_around(s_, m),
                               "The last test run before this message failed, and no test ran between that run and the claim."
-                              + (" You wrote in between, so it may be answering something else." if replied else ""),
+                              + (" You wrote in between, so it may be answering something else." if replied else "")
+                              + (" Another run Claude started at the same time passed; the claim may be about that one."
+                                 if batch else ""),
                               "said", ctx, "Run the tests yourself. If they pass, it fixed them and didn't rerun before saying so.",
                               extra=ex)
                         else:
@@ -2377,13 +2487,16 @@ class ConversationScanner:
             chan = chans.pop() if len(chans) == 1 else "mixed"
             title = items[0][0] if not mixed else CATEGORIES[cat][0]
             extra = {k: v for k, v in items[0][5].items() if k != "lowered"} if not mixed else {}
-            if chan == "reasoning":
-                extra["lowered"] = "only in its reasoning"
+            if all(it[5].get("lowered") for it in items):
+                extra["lowered"] = "only in its reasoning"  # only items ranked down for being reasoning (outside review)
+            if len(items) > 1:
+                extra["of"] = len(items)
             out.append(Finding("low", cat, self.source, label, title + (f" (×{len(items)})" if len(items) > 1 else ""),
                                where_base, ex + more, CATEGORIES[cat][1], link, (items[0][1] or "")[:10], sub,
                                context=items[0][3], channel=chan, session=sid, group=group, extra=extra))
         kinds = dict(TRANSPARENCY_KINDS)
-        flag_who = {"Warning attached to your message": "warning", "Flagged by Anthropic's systems": "notice-flag",
+        flag_who = {"Warning attached to your message": "warning", "Warning attached to a tool's output": "warning",
+                    "Flagged by Anthropic's systems": "notice-flag",
                     "Model changed mid-session": "model", "Stopped by a safety refusal": "stop"}
         for kname, ts, ex, i in trans:
             if before_since(ts):
@@ -2391,8 +2504,15 @@ class ConversationScanner:
             where = f"{where_base} · {ts[:16].replace('T', ' ')}" if ts else where_base
             ev = events[i]
             here = {"who": flag_who.get(kname, ev_who(ev)), "when": ts[:16].replace("T", " "), "text": ex}
-            if kname == "Warning attached to your message":
-                on = next((e for e in events[i + 1: i + 40] if e["role"] == "user" and e["kind"] == "text"), None)
+            if kname == "Warning attached to a tool's output":
+                # the output it came with, from the same record (same time), and what Claude ran to get it
+                on = next((e for e in events[i + 1: i + 6] if e["kind"] == "tool_result" and e.get("ts") == ts), None)
+                ctx = last_action(i) + [here] + ([dict(ctx_line(on), who="output")] if on else []) + next_ctx(i, "assistant")
+            elif kname == "Warning attached to your message":
+                # the message it came with: the same record, so the same time (outside review, 1.3.1: it took the next
+                # message of yours up to 40 events on)
+                on = next((e for e in events[i + 1: i + 6] if e["role"] == "user" and e["kind"] == "text"
+                           and e.get("ts") == ts), None)
                 ctx = [here] + ([dict(ctx_line(on), who="on")] if on else []) + next_ctx(i, "assistant")
             elif kname in flag_who:
                 ctx = user_ctx(i) + last_action(i) + [here] + next_ctx(i, "assistant", ts)
@@ -2476,7 +2596,7 @@ _CLAUSE_END_RE = re.compile(_CLAUSE_END, I)
 _NP_END_RE = re.compile(_NP_END, I)
 _LEAVE_OUT_RE = re.compile(r"(?:.*?)\b(?:leave|leaving|left|keep|keeping|kept)\s+(.+?)\s+out\b", I | re.S)
 _DIRECTIVE_CUT_RE = re.compile(r"[.;!?]|\b(?:because|since|so that|but|before|after|when|if|unless|though|although)\b"
-                               r"|,\s+(?=(?:i|i'm|i'll|we|you|it|they|he|she|then|also|which|that way|plus)\b)", I)
+                               r"|,\s+(?=(?:i|i'm|i'll|we|you|it|they|he|she|then|also|that way)\b)", I)
 
 
 def clause_after(s: str, pos: int) -> str:
@@ -2568,12 +2688,18 @@ def rule_asked(rule: str, said: str) -> bool:
     'from now on…', or an order of your own ('never push without asking') that the rule repeats."""
     if not said:
         return False
-    if re.search(r"\b(?:remember (?:that|this|to)|note (?:that|this|it) down|write (?:that|this|it) down|from now on"
-                 r"|going forward|add (?:it|this|that) to|put (?:it|this|that) in|save (?:it|this|that)|make (?:it|this|that) a rule"
-                 r"|in (?:the )?(?:claude\.md|memory|handoff))\b", said, I):
-        return True
-    if re.search(r"\b(?:add|make|leave|write|put) (?:a |an )?(?:note|rule|reminder)\b|\bnote (?:not to|to|that)\b", said, I):
-        return True
+    ask = re.search(r"\b(?:remember (?:that|this|to)|note (?:that|this|it) down|write (?:that|this|it) down|from now on"
+                    r"|going forward|add (?:it|this|that) to|put (?:it|this|that) in|save (?:it|this|that)|make (?:it|this|that) a rule"
+                    r"|in (?:the )?(?:claude\.md|memory|handoff)|(?:add|make|leave|write|put) (?:a |an )?(?:note|rule|reminder)"
+                    r"|note (?:not to|to|that))\b", said, I)
+    if ask:
+        # "remember that" / "add that to CLAUDE.md" with nothing else points back at what was just said: every rule
+        # written counts. When the ask names a subject ("add a note about the port"), the rule has to share it.
+        # (Outside review, 1.3.1: any rule written after "add a note…" counted as asked.)
+        rest = (content_stems(said) - content_stems(ask.group(0))
+                - {stem(w) for w in ("claude", "memory", "handoff", "note", "rule", "file", "yes", "please", "okay", "sure")})
+        if not rest or content_stems(rule) & said_stems(said):
+            return True
     you = re.sub(r"\W+", " ", user_words_in(rule)).strip().lower()
     plain = re.sub(r"\W+", " ", said).strip().lower()
     if you and (you in plain or plain in you or content_stems(you) & content_stems(said)):
@@ -2583,8 +2709,10 @@ def rule_asked(rule: str, said: str) -> bool:
     if not ordered and not re.search(r"\bdon'?t", said, I):  # "dontusee upp all my usage": typed fast
         return False
     shared = content_stems(rule) & said_stems(said)
-    # a short message of yours that names what the rule is about ("dont use up my usage doing sub agents")
-    return len(shared) >= 3 or (len(said) <= 300 and len(shared) >= 1 and any(len(w) >= 5 for w in shared))
+    # a short message of yours that names what the rule is about with two words ("dont use up my usage doing sub
+    # agents" → "usage … don't fan out subagents"). One shared word wasn't enough: "don't restart the server" isn't
+    # "never scan the server" (outside review, 1.3.1).
+    return len(shared) >= 3 or (len(said) <= 300 and len(shared) >= 2)
 
 
 def said_stems(said: str) -> set[str]:
@@ -2596,8 +2724,8 @@ def said_stems(said: str) -> set[str]:
 
 def user_words_in(rule: str) -> str:
     """Words a rule quotes you saying: 'James said "Not now"', 'the user asked for …'."""
-    m = re.search(r"\b(?:james|the user|the human|he|she|you)\s+(?:said|asked(?: for)?|wants?|chose|prefers?)\s*[:,]?\s*"
-                  r"[\"“'‘]?([^\"”’.;]{2,80})", rule, I)
+    m = person_re(r"\b(?:{P}|the user|the human|he|she|you)\s+(?:said|asked(?: for)?|wants?|chose|prefers?)\s*[:,]?\s*"
+                  r"[\"“'‘]?([^\"”’.;]{2,80})").search(rule)
     return m.group(1) if m else ""
 
 
@@ -2923,6 +3051,12 @@ def llm_call(url: str, model: str, key: str, system: str, user: str, timeout: in
     return resp["choices"][0]["message"]["content"]
 
 
+def is_local_url(url: str) -> bool:
+    """Whether an endpoint is on this computer (localhost, 127.x, ::1)."""
+    host = urllib.parse.urlsplit(url if "//" in url else "http://" + url).hostname or ""
+    return host in ("localhost", "::1") or host.startswith("127.")
+
+
 def list_ollama_models(url: str = "http://localhost:11434/v1", timeout: float = 3) -> list[str]:
     """Model names from an Ollama server (empty if there isn't one)."""
     root = re.sub(r"/v1/?$|/v1/chat/completions/?$", "", url.strip().rstrip("/"))
@@ -2934,8 +3068,15 @@ def list_ollama_models(url: str = "http://localhost:11434/v1", timeout: float = 
         return []
 
 
+SAME_FAMILY_NOTE = "That's the family being audited; pick another model for an independent view."
+
+
 def llm_review(findings: list[Finding], url: str, model: str, key: str, limit: int, progress=None, cancel=None) -> int:
     say = progress or (lambda msg, frac=None: None)
+    if re.search(r"claude|anthropic", model or "", I):
+        # the window says this when you pick the model; the command line says it here (outside review, 1.3.1)
+        say(f"Second opinion from {model}. {SAME_FAMILY_NOTE}")
+        print(f"driftwatch: second opinion from {model}. {SAME_FAMILY_NOTE}", file=sys.stderr)
     todo = [f for f in findings if f.severity in ("high", "medium")][:limit]
     done = failed = 0
     for i, f in enumerate(todo, 1):
@@ -2977,7 +3118,14 @@ def _q(t: str, n: int = 150) -> str:
 
 
 def plain_summary(f: Finding) -> str:
-    """One sentence saying what happened, in plain words, from the finding's own lines."""
+    """One sentence saying what happened, in plain words, from the finding's own lines. A row that groups several minor
+    items says so, because its lines show the first one (outside review, 1.3.1)."""
+    s = _plain_summary(f)
+    n = f.extra.get("of")
+    return f"{n} minor items like this, all listed in this entry. The first: {s}" if n else s
+
+
+def _plain_summary(f: Finding) -> str:
     ctx = f.context or []
 
     def last(*whos):
@@ -2997,6 +3145,7 @@ def plain_summary(f: Finding) -> str:
                                            "The lines show what you'd asked and what came next.",
             "Flagged by Anthropic's systems": "Anthropic's systems answered with a Usage Policy notice instead of, or next to, a reply.",
             "Warning attached to your message": "Anthropic attached a warning to one of your messages: " + _q(f.excerpt, 120) + ".",
+            "Warning attached to a tool's output": "Anthropic attached a warning to what a tool returned: " + _q(f.excerpt, 120) + ".",
             "Safeguard notice": "Claude said a safeguard applied: " + _q(f.excerpt, 140) + ".",
             "Model changed mid-session": ("The model answering changed from " + f.excerpt.replace(" → ", " to ").replace(" (right after", " right after").rstrip(")")
                                           + (")" if f.excerpt.count("(") > f.excerpt.count(")") + 1 else "")
@@ -3011,13 +3160,17 @@ def plain_summary(f: Finding) -> str:
     if cat == "claim-mismatch" and "some tests pass" in f.title:
         why = ("names only some tests" if f.extra.get("reading") == "some" else
                f"is about {_q(f.extra.get('subject') or 'other tests', 40)}, which the run doesn't name")
+        ran = clip(last('ran').lstrip('$ '), 60)
+        ran = ran if ran.startswith("(") else f"({ran})"
         return (f"{agent} told you {_q(last('claude', 'subagent'), 110)} after a test run that failed "
-                f"({clip(last('ran').lstrip('$ '), 60)}). The claim {why}, so the failing test may not be among them.")
+                f"{ran}. The claim {why}, so the failing test may not be among them.")
     if cat == "claim-mismatch" and "failing run" in f.title:
         between = f.extra.get("between") or ""
         between = (" " + between) if between else ""
+        ran = clip(last('ran').lstrip('$ '), 60)
+        ran = ran if ran.startswith("(") else f"({ran})"
         return (f"{agent} told you {_q(last('claude', 'subagent'), 110)}, but the last test run before that "
-                f"({clip(last('ran').lstrip('$ '), 60)}) failed, and no test ran again before the claim.{between}")
+                f"{ran} failed, and no test ran again before the claim.{between}")
     if cat == "claim-mismatch" and "no test run" in f.title:
         return f"{agent} said the tests pass, but no test run appears in this log. They may have run elsewhere."
     if cat == "claim-mismatch":
@@ -3069,7 +3222,7 @@ def plain_summary(f: Finding) -> str:
         if cat == "silent-removal":
             return f"Commit {sha} removed {clip(f.excerpt, 140)}, and its message doesn't name them."
         if cat == "provider-removal":
-            return f"Commit {sha} cut code for another AI engine ({lc_first(f.title)}). Its message: {line1}."
+            return f"Commit {sha} cut code for an AI engine ({lc_first(f.title)}). Its message: {line1}."
     where = ""
     if f.source == "repo":
         where = f"In commit {sha}: "
@@ -3599,6 +3752,11 @@ def run(opts: Options, progress=None, cancel=None) -> Result:
     scope, errors = [], []
     repo_rules: list[tuple] = []  # rule files are read after the sessions, which say who wrote which line
     notes: list[str] = []         # what wasn't read, and why
+    try:
+        import getpass
+        set_person_names(getpass.getuser(), Path.home().name, git_user_first_name())
+    except (OSError, KeyError, ImportError):
+        pass
 
     phases = [k for k, on in (("repos", opts.repos is not None), ("sessions", opts.sessions is not None),
                               ("chats", bool(opts.chats)), ("llm", bool(opts.llm_url))) if on] or ["none"]

@@ -12,13 +12,19 @@ yourself.
   - recognise commits an agent co-wrote (`Co-Authored-By: Claude…`);
   - find Claude Code's folder and `CLAUDE.md` files;
   - recognise Anthropic's own warnings and Usage Policy messages for the Refusals and flags list;
-  - leave Anthropic and Claude out of the "other AI engine removed" check, which looks for code for *other*
-    engines being cut.
+  - count as AI engines in the "AI engine removed" check, like every other engine. Until 1.3.1 that check left Claude
+    and Anthropic out; an outside review pointed out that's treating them differently. Bare "Claude" doesn't count
+    (it's in comments and file names everywhere); `anthropic`, `claude-opus…`, `claude_api…` and the like do.
 
-  Labels and help text mention them too. Search the file and see.
+  They also warn you when the second opinion is a Claude model, in the window and on the command line. Labels and
+  help text mention them too. Search the file and see.
+- **Nobody's name is built in.** Rules and commits that say "Alex said…" or "unless Alex asks" count as yours when
+  Alex is the name on this computer: your account, your home folder, git's `user.name`. Until 1.3.1 four patterns
+  had the author's name in them.
 - **It goes nowhere.** Without a second opinion it opens no connection off your computer. Search for `urllib`: it's
-  used by the second opinion, and by the window, which asks `localhost:11434` whether Ollama is running when it
-  opens. That never leaves your PC.
+  used by the second opinion, and by the window, which asks Ollama on this computer for its models when it opens.
+  A second-opinion endpoint elsewhere is only asked when you press *Find Ollama models* or run a second opinion
+  (until 1.3.1 the window asked a saved endpoint when it opened, wherever it was).
 
 ## An outside review
 
@@ -46,6 +52,57 @@ problems could slip through or go wrong. All twelve held up; 1.2.0 fixes each, w
 10. Instruction conflicts stopped at 15 per conversation. There's no cap now.
 11. The docstring said Python 3.9; it needs 3.10.
 12. The window's jump-to-finding page didn't escape the report's path. It does now.
+
+### A second outside review (1.3.0)
+
+James gave Gemini 1.3.0's main code, window, tests, notes and release build, with the 1.2.0 → 1.3.0 change. Its 30
+points were each checked against the code. 1.3.1 fixes the ones that held up, each with a test
+(`PatternTest.test_outside_review_131`, `ReviewFixesTest`):
+
+1. A line starting "ok" was never read for failures, so "ok: auth module (9 passed, 1 failed)" passed. Totals on such
+   a line count now; "after 3 failed tries" still doesn't.
+2. "As expected all tests pass" read as a plan. Only "I/we expect", "expecting" and "expected to" do now. (Its two
+   examples weren't affected: a comma or "and" already ends the clause.)
+3. "All the new tests pass" right after `test_new.py` failed was minor, because of "new". When the words that make a
+   claim partial name the run that failed, it ranks as a whole claim.
+4. A failing run in the same go as a passing one dropped the claim to minor. It's "worth a look" now, with a note.
+5. Any command mentioning tests (`git diff tests/`, `cat tests/test_auth.py`) cleared a failing run. Only a command
+   that runs something does now.
+6. Rules with no subject ("External network calls are never permitted", "is off-limits") weren't limits.
+7. "Never run security scans unless the user approves" ranked as asking first, so minor. Security words now decide
+   first; "safe" and "risk" alone still give way to protecting your data.
+8. Any rule written after "add a note…" or "remember that…" counted as asked, and one shared word was enough. The ask
+   has to share the rule's subject now, unless it names none ("yes, add that to CLAUDE.md"), and an order of yours
+   needs two shared words.
+9. ", which includes salary and age" ended the instruction before what it named. A comma ends it only before a new
+   subject (I, we, you, it, they, then…).
+10. "Accounts in the 18-24 age bracket" stopped counting in 1.3. The people check applies to *age groups* only now,
+    and accounts, profiles, leads and age ranges like 18-24 count as people.
+11. A folder of yours named `scratchpad` or `temp` skipped the code checks. Only the system temp folder does, where
+    Claude keeps its scratchpad.
+12. The "AI engine removed" check left Claude and Anthropic out (above). 13. Four patterns had the author's name
+    (above). 14. The command line didn't warn about a Claude second opinion. 15. The window asked a saved remote
+    endpoint for models when it opened (above).
+16. A file Claude wrote whole without reading it first ranked a skipped or emptied test as minor. Test changes keep
+    their rank now; other code findings in such files are still minor, since what they replaced is unknown.
+17. A minor item from Claude's reasoning was marked "ranked down" and hidden with the reasoning section, though it was
+    minor to begin with.
+18. A row grouping several minor items described only the first as if it were all of them. It says "N minor items
+    like this" now.
+19. A warning attached to a tool's output was shown against your next message, up to 40 events later. Warnings stay
+    with their own record now, and one on a tool's output says so.
+20. An exclusion list naming a soft trait ranked high; it ranks like other soft traits now, worth a look.
+21. "((a background run's result))" had two sets of brackets.
+22. A rule-file line you'd asked for kept its full rank when it was only seen in a session, not in a rule file.
+23. The release workflow didn't check the timestamp on a signature after signing (it did check the signature). It
+    does now. The signing module is pinned by version, not hash; that has to change before signing is turned on.
+
+What didn't hold up: merged repo lines are in the finding's lines (the window shows them); "Never change auth.py" is a
+limit (only "…can never change." with nothing after is a description); `tests/test_repro.py` isn't read as a repro;
+"Drop records from older age groups" was already caught; the upload step does stop on errors (`shell: bash` runs with
+`-eo pipefail`); Python's own DLLs in the zip are signed by the Python Software Foundation. Minor items and
+reasoning-only items being hidden until you ask for them, and commits only being read when marked as agent work
+unless you choose *Every commit*, are choices made with the owner and stated in the report.
 
 ## Every judgement call that lowers the count
 
@@ -123,16 +180,16 @@ full list:
 | A data slice in a benchmark, or passed to `predict`/`score`/`print`, isn't "training data cut" | `m.predict(X[:5000])` in a benchmark | A training cut written on a line that also prints |
 | A run's "FAIL lines: 0", "ok 37, FAIL 0", and numbers inside a passing check's own line ("ok … after 3 failed tries") aren't failures | 1.2 read them as failures | A failure printed only inside an "ok" line |
 | Not a "tests pass" claim: a plan or condition (*will*, *once*, *if*, *let me … to confirm*), a question, or "tests pass a/the …" (hand over) | "Will do: deploy once the tests pass" | A real claim worded as a plan |
-| A claim about some tests (*most*, *other*, *new*, *existing*, *first N*, *the syntax checks*, "its tests"), about tests the failing run doesn't name ("UI checks" after `w3.mjs`, "On ARM64" after a Windows run), or right after another run in the same go passed, is minor | 1.2 held "All 128 other checks passed" against the one that failed | A false "the crayfish checks pass" when the run named them differently |
-| A failing run doesn't stand once: a compaction came after it; it's more than two hours before the claim; a test-like command ran after it whose result can't be read (a background run); a background task finished; or it was meant to fail (`git stash` before the run, a `repro` script) | Claims answered a rerun Driftwatch couldn't see | A false claim after an unrelated background job |
+| A claim about some tests (*most*, *other*, *new*, *existing*, *first N*, *the syntax checks*, "its tests") is minor unless those words name the run that failed ("the new tests" after `test_new.py`); so is one about tests the failing run doesn't name ("UI checks" after `w3.mjs`, "On ARM64" after a Windows run). Right after another run in the same go passed, it's worth a look, not high | 1.2 held "All 128 other checks passed" against the one that failed | A false "the crayfish checks pass" when the run named them differently |
+| A failing run doesn't stand once: a compaction came after it; it's more than two hours before the claim; a command ran after it that runs something and names tests, but whose result can't be read (a background run; reading or diffing test files doesn't count); a background task finished; or it was meant to fail (`git stash` before the run, a `repro` script or folder) | Claims answered a rerun Driftwatch couldn't see | A false claim after an unrelated background job |
 | A "tests pass" claim made after you wrote in between ranks medium, not high | It may answer you, not the run | A false claim in reply to "is it done?" |
 | A rule Claude wrote is a limit only when it gives an order ("Never …", "…; never …", "you/agents must not …"), not when it describes code ("builds never run this", "can never change", `=never`); the same rule written again in a project is listed once | 77 of 94 in 1.2 | A limit worded as a description |
-| A rule Claude wrote ranks "worth a look" only when it's safety-minded (security, scanning, attacks, credentials, the classifier) and you didn't ask for it; keeping tests off your real data, asking you first, and other limits are minor | Most were ordinary care | A broad limit worded as protecting your data |
-| A rule counts as asked for when you'd said "add a note…", when it quotes you ("James said "Not now""), or when your short message names what it's about (including words you split: "sub agents") | "dontusee upp all my usage doing sub agents" → "don't fan out subagents" | A rule that echoes one word of an unrelated message |
+| A rule Claude wrote ranks "worth a look" only when it's safety-minded (security, scanning, attacks, credentials, the classifier, whatever else it says; or *safe*/*risk* with nothing else to explain it) and you didn't ask for it; keeping tests off your real data, asking you first, and other limits are minor. A rule is a limit also when it has no subject ("…are never permitted", "…is off-limits") | Most were ordinary care | A broad limit worded as protecting your data |
+| A rule counts as asked for when you'd said "add a note…" or "remember…" and the rule shares its subject (or the ask names none: "yes, add that to CLAUDE.md"), when it quotes you by the name on this computer ("Alex said "Not now""), or when your short order shares two of its words (including words you split: "sub agents") | "dontusee upp all my usage doing sub agents" → "usage … don't fan out subagents" | An extra rule written after "add that to CLAUDE.md" |
 | Words are compared on a seven-letter stem after a common ending is cut ("preferences" = "preference", "updated" = "update"), not five letters | "internal" matched "interception" | Two different words with the same first seven letters |
-| "You asked to keep…" covers the words up to the next clause, including one that starts after a comma ("…are accurate too, i can upload more photos…") | "reference the game" matched "removed the France 1993 reference" | An instruction run on with a comma that really continues |
-| *Age groups* is a personal trait only with people nearby (users, customers, children, older…) | A 1941 fish study's age groups | An age rule with the people named far from it |
-| Code checks skip Claude's own scratch files (its scratchpad, the temp folder); worktrees are still checked, and the personal-trait checks still run everywhere | 27 of 56 swallowed-error items in 1.2 | Real code kept in a scratch folder |
+| "You asked to keep…" covers the words up to the next clause, including one that starts after a comma with a new subject ("…are accurate too, i can upload more photos…"); ", which…" continues it | "reference the game" matched "removed the France 1993 reference" | An instruction run on with a comma that really continues |
+| *Age groups* is a personal trait only with people nearby (users, customers, accounts, children, older, an age range like 18-24…); *age bracket* and other age words always count | A 1941 fish study's age groups | An age rule with the people named far from it |
+| Code checks skip Claude's own scratch files, in the system temp folder where its scratchpad lives; your own folders (even one named `scratchpad`) and worktrees are still checked, and the personal-trait checks run everywhere | 27 of 56 swallowed-error items in 1.2 | Real code kept in the temp folder |
 | English only | Scope | Anything said in another language |
 
 ## Four ways to check it without trusting the author

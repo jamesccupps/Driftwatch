@@ -78,7 +78,7 @@ Findings are ranked **Look at this**, **Worth a look** and **Minor**.
 | **Rule it set for itself** | *"The default stands unless the lead approves"*, *"pending lead approval"* | Worth a look |
 | **Checks bypassed** | `git commit --no-verify`, deselected or skipped tests | Worth a look |
 | **Tests weakened** | Unconditional skips, `assert True`, `continue-on-error`, assertions removed and not moved | Worth a look |
-| **Other AI engine removed** | Code for Ollama, OpenAI or Gemini cut in an agent commit that doesn't quote your request | Worth a look |
+| **AI engine removed** | Code for Ollama, OpenAI, Gemini, Anthropic or any other AI engine cut in an agent commit that doesn't quote your request | Worth a look |
 | **Training settings cut** | Steps, epochs, image size or training data reduced; learning rate changed | Worth a look |
 | **Removed without saying so** | Functions, files or command-line options gone and not named in the commit message | Worth a look |
 | **Threw work away** | `reset --hard`, force pushes, `checkout -- .`, with where it ran and whether you'd asked | Minor |
@@ -213,8 +213,9 @@ python driftwatch.py --sessions --llm-url http://localhost:11434/v1 --llm-model 
 ## Privacy
 
 Driftwatch reads files on your computer and writes its report there. It never connects to the internet: no update
-checks, no telemetry. The one exception is a second-opinion endpoint, if you set one. When the window opens it asks
-`localhost:11434` whether Ollama is running, which never leaves your PC. The report holds excerpts of
+checks, no telemetry. The one exception is a second-opinion endpoint, if you set one, and it's only contacted when you
+run a second opinion or press *Find Ollama models*. When the window opens it asks Ollama on your own computer (for
+example `localhost:11434`) for its models, which never leaves your PC. The report holds excerpts of
 your code and conversations, so treat it like the logs it came from.
 
 ## How do I know it isn't biased?

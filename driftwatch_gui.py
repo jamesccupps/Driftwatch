@@ -662,13 +662,17 @@ class App:
         else:
             txt = f"{model} at {url}" + (" (runs on this PC; nothing leaves it)" if local else "")
             if "claude" in model.lower():
-                txt += ". That's the family being audited; pick another model for an independent view."
+                txt += ". " + dw.SAME_FAMILY_NOTE
         self.l_llm.configure(text=txt)
 
     def find_ollama(self, loud: bool):
         """Ask the endpoint for its models off the main thread. Tk is only touched here, on the main thread:
-        reading a Tk variable from another thread crashes Tk on macOS."""
+        reading a Tk variable from another thread crashes Tk on macOS. When the window opens (loud False) it only asks
+        a server on this computer: a saved remote endpoint is asked only when you press the button or run a second
+        opinion (outside review, 1.3.1)."""
         url = self.v_url.get().strip() or DEFAULTS["llm_url"]
+        if not loud and not dw.is_local_url(url):
+            return
         q = self.q
         bg(lambda: q.put(("ollama", dw.list_ollama_models(url), loud)))
 

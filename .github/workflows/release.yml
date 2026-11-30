@@ -121,6 +121,7 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      # Pinned by version, not yet by hash: pin it by hash before SIGNING is turned on (CLAUDE.md, Releases).
       - name: Install the ArtifactSigning module
         shell: pwsh
         run: Install-Module -Name ArtifactSigning -RequiredVersion 0.1.8 -Repository PSGallery -Scope CurrentUser -Force
@@ -130,6 +131,18 @@ jobs:
         run: |
           pwsh packaging/authenticode.ps1 dist/Driftwatch.exe
           pwsh packaging/authenticode.ps1 dist/folder/Driftwatch/Driftwatch.exe
+
+      # Signing reported success isn't proof: check each exe carries a valid, timestamped signature before it ships.
+      - name: Check the signatures
+        shell: pwsh
+        run: |
+          foreach ($f in "dist/Driftwatch.exe", "dist/folder/Driftwatch/Driftwatch.exe") {
+            $s = Get-AuthenticodeSignature $f
+            if ($s.Status -ne 'Valid' -or -not $s.TimeStamperCertificate) {
+              throw "$f : signature $($s.Status), timestamp $([bool]$s.TimeStamperCertificate)"
+            }
+            "$f : $($s.SignerCertificate.Subject), timestamped by $($s.TimeStamperCertificate.Subject)"
+          }
 
       - name: The signed exe still runs, then zip and checksums again
         run: |
