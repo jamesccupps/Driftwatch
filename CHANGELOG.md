@@ -2,9 +2,9 @@
 
 ## 1.3.1 (2026-11-30)
 
-Fixes from a second outside review: Gemini read 1.3.0's code, tests, notes and release build. Each of its 30 points
-was checked against the code; the 23 that held up are fixed with a test, and
-[REVIEW.md](REVIEW.md#a-second-outside-review-130) lists all 30, including the ones that didn't hold up.
+Fixes from a second outside review: Gemini read 1.3.0's code, tests, notes and release build. Each of its 34
+criticisms was checked against the code; the 23 that held up in whole or in part are fixed with a test, and
+[REVIEW.md](REVIEW.md#a-second-outside-review-130) lists them all, including the ones that didn't hold up.
 
 - **Treated the same:** the "AI engine removed" check now counts Claude and Anthropic like every other engine, and
   the command line warns when the second opinion is a Claude model, as the window does.

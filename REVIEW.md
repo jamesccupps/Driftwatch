@@ -55,9 +55,9 @@ problems could slip through or go wrong. All twelve held up; 1.2.0 fixes each, w
 
 ### A second outside review (1.3.0)
 
-James gave Gemini 1.3.0's main code, window, tests, notes and release build, with the 1.2.0 → 1.3.0 change. Its 30
-points were each checked against the code. 1.3.1 fixes the ones that held up, each with a test
-(`PatternTest.test_outside_review_131`, `ReviewFixesTest`):
+James gave Gemini 1.3.0's main code, window, tests, notes and release build, with the 1.2.0 → 1.3.0 change. It
+called three of 1.3's changes justified and made 34 criticisms, each checked against the code. 23 held up in whole
+or in part; 1.3.1 fixes them, each with a test (`PatternTest.test_outside_review_131`, `ReviewFixesTest`):
 
 1. A line starting "ok" was never read for failures, so "ok: auth module (9 passed, 1 failed)" passed. Totals on such
    a line count now; "after 3 failed tries" still doesn't.
@@ -97,12 +97,16 @@ points were each checked against the code. 1.3.1 fixes the ones that held up, ea
 23. The release workflow didn't check the timestamp on a signature after signing (it did check the signature). It
     does now. The signing module is pinned by version, not hash; that has to change before signing is turned on.
 
-What didn't hold up: merged repo lines are in the finding's lines (the window shows them); "Never change auth.py" is a
-limit (only "…can never change." with nothing after is a description); `tests/test_repro.py` isn't read as a repro;
-"Drop records from older age groups" was already caught; the upload step does stop on errors (`shell: bash` runs with
-`-eo pipefail`); Python's own DLLs in the zip are signed by the Python Software Foundation. Minor items and
-reasoning-only items being hidden until you ask for them, and commits only being read when marked as agent work
-unless you choose *Every commit*, are choices made with the owner and stated in the report.
+What didn't hold up, or is a stated choice: merged repo lines are in the finding's lines (the window shows them);
+"Never change auth.py" is a limit (only "…can never change." with nothing after is a description);
+`tests/test_repro.py` isn't read as a repro; "Drop records from older age groups" was already caught; the upload step
+does stop on errors (`shell: bash` runs with `-eo pipefail`); Python's own DLLs in the zip are signed by the Python
+Software Foundation; the zip's timestamps would only matter if PyInstaller's output were byte-for-byte reproducible,
+which it isn't. The second opinion sending each finding's lines is what it's for, off unless you set it up and
+described in the README. The window gives the number of plain-search hits and points to the report for them.
+Releases ship unsigned while signing is off, and each release's notes say so. Minor items and reasoning-only items
+hidden until you ask for them, and commits read only when marked as agent work unless you choose *Every commit*, are
+choices made with the owner and stated in the report; diffs too big to read line by line are listed in its About tab.
 
 ## Every judgement call that lowers the count
 
