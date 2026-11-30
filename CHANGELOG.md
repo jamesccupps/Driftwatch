@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.3.0 (2026-11-29)
+
+Accuracy, after the same user's run of 1.2 on 1.1 million Claude Code messages (485 findings). Each was read again;
+[REVIEW.md](REVIEW.md) lists every cause and every change.
+
+- **"Said tests pass right after a failing run" is much stricter, and shows its evidence.** Each one now has an
+  "In between" line: how long passed between the failing run and the claim, and what Claude edited or ran in the
+  meantime. A claim right after a failure with nothing in between is the clearest kind.
+  - "FAIL lines: 0", "ok 37, FAIL 0" and "3 failed tries" inside a passing check aren't failures.
+  - Plans and conditions ("deploy once the tests pass", "I'll confirm the tests are green") aren't claims.
+  - A claim about some tests ("the other 128 checks", "the new checks"), or tests the failing run doesn't name, is
+    minor.
+  - A failing run stops counting after a compaction, two hours, a background run whose result arrives later, or when
+    it was meant to fail (the fix stashed to prove the test catches the bug, a repro script).
+  - Results read from a background run's output file count.
+  - The failing lines are shown, not the checks that passed around them.
+- **Rules Claude wrote into memory and state files:** descriptions of code ("the updater only ever reads GitHub",
+  "has never run") aren't limits; a rule rewritten each session is listed once; only safety-minded limits you didn't
+  ask for rank "worth a look". Rules that quote you, or follow "add a note…", count as asked for.
+- Smaller fixes: a fish study's "age groups" isn't a personal trait; words are compared on longer stems ("internal" is
+  no longer "interception"); an instruction ends where a new clause starts after a comma; Claude's scratch scripts
+  aren't code-checked; repeated lines in a file written several times are counted once; "won't do it without your
+  say-so" is listed as waiting for you; project names no longer pick up a stray quote.
+- **The Windows build is less likely to be flagged by antivirus.** PyInstaller's bootloader is compiled from source
+  for each release instead of the prebuilt one every PyInstaller program shares, and the zip now holds a one-folder
+  build that runs in place instead of unpacking itself to a temp folder. `Driftwatch.exe` on its own is still there.
+
 ## 1.2.0 (2026-11-29)
 
 An easier report, and fixes from an outside review.
