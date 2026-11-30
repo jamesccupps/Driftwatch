@@ -1,0 +1,4 @@
+# What it takes to build PyInstaller from its source release (release.yml), so its bootloader, the small program at
+# the front of Driftwatch.exe, is compiled on the build machine instead of taken prebuilt. A prebuilt bootloader is the
+# same bytes in every PyInstaller program, malware included, which is what antivirus models learn to flag.
+hatchling==1.33.0

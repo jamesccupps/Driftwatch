@@ -1,11 +1,19 @@
 """Build, test and package the Windows downloads (release.yml runs it on a Windows runner).
 
-    python -I packaging/build_windows.py --build      PyInstaller: dist/Driftwatch.exe (one file, no console)
-    python -I packaging/build_windows.py --test       the exe opens its window and closes, and runs an audit
+    python -I packaging/build_windows.py --build      PyInstaller: dist/Driftwatch.exe (one file, no console) and
+                                                      dist/folder/Driftwatch/ (the program and its files, for the zip)
+    python -I packaging/build_windows.py --test       both open their window and close; the exe runs an audit
     python -I packaging/build_windows.py --package    dist/Driftwatch-win64.zip and dist/SHA256SUMS.txt
 
 Standard library only, like Driftwatch. The build tools are pinned by version and hash in
-packaging/requirements-build.txt.
+packaging/requirements-*.txt.
+
+Antivirus scanners (Microsoft Defender's machine-learning check among them) flag new PyInstaller programs often,
+because so much malware is built the same way. What this build does about it, short of code signing:
+  - PyInstaller's bootloader, the small program at the front of the exe, is compiled from source on the build machine
+    (release.yml), so it isn't the byte-for-byte loader every other PyInstaller program ships;
+  - the zip holds a one-folder build: an exe that runs in place, without unpacking itself to a temp folder first;
+  - no UPX packing, and a full version resource (Properties → Details).
 """
 import argparse
 import hashlib
@@ -21,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 EXE = DIST / "Driftwatch.exe"
+FOLDER = DIST / "folder" / "Driftwatch"      # the one-folder build that goes in the zip
 
 
 def version() -> str:
@@ -52,24 +61,40 @@ def version_file(v: str) -> Path:
     return p
 
 
+def bootloader_note() -> None:
+    """Which bootloader PyInstaller will use, with its hash, so the build log shows it was compiled here."""
+    import PyInstaller
+    d = Path(PyInstaller.__file__).parent / "bootloader" / "Windows-64bit-intel"
+    for name in ("runw.exe", "run.exe"):
+        f = d / name
+        if f.exists():
+            print(f"bootloader {name}: {hashlib.sha256(f.read_bytes()).hexdigest()}  ({f.stat().st_size} bytes)")
+
+
 def build() -> None:
     v = version()
-    subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
-                    "--name", "Driftwatch", "--icon", str(ROOT / "packaging" / "driftwatch.ico"),
-                    "--version-file", str(version_file(v)), "--distpath", str(DIST),
+    bootloader_note()
+    common = ["--noconfirm", "--clean", "--windowed", "--noupx", "--name", "Driftwatch",
+              "--icon", str(ROOT / "packaging" / "driftwatch.ico"), "--version-file", str(version_file(v))]
+    subprocess.run([sys.executable, "-m", "PyInstaller", *common, "--onefile", "--distpath", str(DIST),
                     "--workpath", str(ROOT / "build" / "pyi"), "--specpath", str(ROOT / "build"),
                     str(ROOT / "driftwatch_gui.py")], check=True, cwd=ROOT)
     print(f"built {EXE} ({EXE.stat().st_size / 1e6:.1f} MB), version {v}")
+    subprocess.run([sys.executable, "-m", "PyInstaller", *common, "--onedir", "--distpath", str(FOLDER.parent),
+                    "--workpath", str(ROOT / "build" / "pyi-folder"), "--specpath", str(ROOT / "build" / "folder"),
+                    str(ROOT / "driftwatch_gui.py")], check=True, cwd=ROOT)
+    print(f"built {FOLDER} ({sum(f.stat().st_size for f in FOLDER.rglob('*') if f.is_file()) / 1e6:.1f} MB)")
 
 
 def test() -> None:
     """The exe as a person would use it: the window opens and closes, and the command line writes a report."""
     with tempfile.TemporaryDirectory() as home:
         env = dict(__import__("os").environ, DRIFTWATCH_HOME=home)
-        r = subprocess.run([str(EXE), "--selftest"], env=env, timeout=120)
-        if r.returncode != 0:
-            raise SystemExit(f"--selftest exited {r.returncode}")
-        print("window: opened and closed")
+        for exe in (EXE, FOLDER / "Driftwatch.exe"):
+            r = subprocess.run([str(exe), "--selftest"], env=env, timeout=120)
+            if r.returncode != 0:
+                raise SystemExit(f"{exe.name} --selftest exited {r.returncode}")
+            print(f"window ({exe.relative_to(DIST)}): opened and closed")
         out = Path(home) / "smoke" / "report.html"
         r = subprocess.run([str(EXE), "--cli", "--repos", str(ROOT), "--all-commits", "-o", str(out)], env=env, timeout=600)
         if r.returncode != 0 or not out.exists():
@@ -83,7 +108,9 @@ def test() -> None:
 def package() -> None:
     z = DIST / "Driftwatch-win64.zip"
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.write(EXE, "Driftwatch/Driftwatch.exe")
+        for f in sorted(FOLDER.rglob("*")):
+            if f.is_file():
+                zf.write(f, "Driftwatch/" + f.relative_to(FOLDER).as_posix())
         for name in ("README.md", "LICENSE", "REVIEW.md", "CHANGELOG.md"):
             zf.write(ROOT / name, f"Driftwatch/{name}")
     lines = []

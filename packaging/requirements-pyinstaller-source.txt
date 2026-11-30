@@ -1,0 +1,4 @@
+# PyInstaller's source release, the same version as requirements-build.txt, pinned by the hash of the .tar.gz alone so
+# pip can't fall back to the prebuilt wheel. release.yml installs it with PYINSTALLER_COMPILE_BOOTLOADER=1.
+pyinstaller==6.22.3 \
+    --hash=sha256:05eb2f5615503e72939a7224d68b4aff572c6b0438ee4a17d0a4b481f399362d

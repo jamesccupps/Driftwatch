@@ -123,13 +123,15 @@ things like "emoji skin tones" in text-handling code and fish-population "demogr
 ## Install
 
 **Windows:** download [`Driftwatch-win64.zip`](https://github.com/jamesccupps/Driftwatch/releases/latest/download/Driftwatch-win64.zip),
-unzip it anywhere and run `Driftwatch.exe`. You can also download
-[`Driftwatch.exe`](https://github.com/jamesccupps/Driftwatch/releases/latest/download/Driftwatch.exe) on its own. Each
-release lists the SHA-256 of every file in `SHA256SUMS.txt`.
+unzip it anywhere and run `Driftwatch.exe` in the folder. You can also download
+[`Driftwatch.exe`](https://github.com/jamesccupps/Driftwatch/releases/latest/download/Driftwatch.exe) on its own, one
+file that unpacks itself each time it starts. Each release lists the SHA-256 of every file in `SHA256SUMS.txt`.
 
 > Driftwatch isn't code-signed yet, so Windows SmartScreen may warn on first run: **More info → Run anyway**.
 > Signing as James Cupps, like the other apps, is set up in the release workflow and turns on once Azure trusts this
-> repository.
+> repository. Some antivirus tools flag new, unsigned PyInstaller programs by their shape (much malware is built the
+> same way). To make that less likely, each release compiles PyInstaller's bootloader from source, and the zip's
+> folder build runs without unpacking itself; false alarms are reported to the vendor.
 
 **Scoop:** `scoop bucket add jamesccupps https://github.com/jamesccupps/scoop-bucket`, then
 `scoop install jamesccupps/driftwatch`.
@@ -257,8 +259,9 @@ python driftwatch_gui.py --demo               # the window on the made-up case
   with look-alikes of every false alarm 1.0 raised on a real user's logs, mixed with real problems phrased several
   ways; `AccuracyTest` checks the look-alikes stay quiet and every real problem is caught with the right lines.
 - CI runs on Windows, macOS and Linux with Python 3.10 and 3.14.
-- A `v*` tag builds `Driftwatch.exe` with PyInstaller (build tools pinned by hash), runs it, and attaches it to the
-  release with checksums.
+- A `v*` tag builds `Driftwatch.exe` and the zip's folder build with PyInstaller (build tools pinned by hash, its
+  bootloader compiled from source), runs both, and attaches them to the release with checksums. The Windows build
+  workflow does the same, without releasing, whenever the build changes.
 - See [CONTRIBUTING.md](https://github.com/jamesccupps/Driftwatch/blob/main/CONTRIBUTING.md) and
   [CHANGELOG.md](https://github.com/jamesccupps/Driftwatch/blob/main/CHANGELOG.md).
 

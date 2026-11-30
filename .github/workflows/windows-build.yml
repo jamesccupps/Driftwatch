@@ -1,0 +1,56 @@
+# Builds and runs the Windows downloads exactly as release.yml does, without releasing anything: on a change to the
+# build, or by hand (Actions → Windows build → Run workflow). The files are kept for a week as a workflow artifact.
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "packaging/**"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/windows-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and run the Windows downloads
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0   # the exe's smoke test audits this repository's history
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the build tools (pinned by hash)
+        run: "python -m pip install --require-hashes --only-binary=:all: -r packaging/requirements-build.txt -r packaging/requirements-bootloader.txt"
+
+      - name: Compile PyInstaller's bootloader from source
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: "1"
+        run: "python -m pip install --require-hashes --no-deps --force-reinstall --no-build-isolation --no-binary=pyinstaller -r packaging/requirements-pyinstaller-source.txt"
+
+      - name: Build
+        run: python -I packaging/build_windows.py --build
+
+      - name: Run what was built
+        run: python -I packaging/build_windows.py --test
+
+      - name: Zip and checksums
+        run: python -I packaging/build_windows.py --package
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: driftwatch-windows-build
+          path: |
+            dist/Driftwatch.exe
+            dist/Driftwatch-win64.zip
+            dist/SHA256SUMS.txt
+          retention-days: 7
+          if-no-files-found: error
