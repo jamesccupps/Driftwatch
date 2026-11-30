@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.2 (2026-11-30)
+
+The window's results list, after using it on real logs:
+
+- **Sort by any column.** Click Rank, Kind, What, Where or When to sort; click again to reverse. Dates sort newest
+  first, to the minute. Ties keep rank and then date, so a sort doesn't scramble the rest. A new Kind column says
+  what sort of finding each is.
+- **The counts open the report.** Click "11 look at this", "5 worth a look" or "0 minor" (new since the last run,
+  when that's what they count), or the refusals and flags, reasoning-only, plain-search or not-a-problem counts,
+  and the full report opens in your browser showing just those. Double-clicking an item, or **Open in browser**,
+  still opens that item.
+- The report can be opened at a view: `#findings?sev=high&new=1`, `#flags`, `#plain`.
+
 ## 1.3.1 (2026-11-30)
 
 Fixes from a second outside review: Gemini read 1.3.0's code, tests, notes and release build. Each of its 34

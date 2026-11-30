@@ -41,7 +41,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 
 # --------------------------------------------------------------------------- findings
 
@@ -3449,7 +3449,11 @@ if($('qf'))$('qf').oninput=()=>render();
    tr.append(ln,el('td','k-'+r.class,r.class==='capability'?'limit':r.class),el('td',null,r.text),who);t.append(tr)});d.append(t)}
  showProc.onchange=draw;draw()})();
 // start
-function fromHash(){const h=location.hash;if(h.startsWith('#f-')){go(h.slice(3));return true}const t=h.slice(1);if(['findings','flags','rules','plain','about'].includes(t)){setTab(t,false);return true}return false}
+function fromHash(){const h=location.hash;if(h.startsWith('#f-')){go(h.slice(3));return true}
+ if(h.startsWith('#findings?')){const p=new URLSearchParams(h.slice(10));if(p.get('sev'))st.sev=new Set(p.get('sev').split(',').filter(x=>['high','medium','low'].includes(x)));
+  st.newonly=p.get('new')==='1';st.reason=p.get('reason')==='1'||st.reason;st.gone=p.get('gone')==='1'||st.gone;
+  ['reason','gone','newonly'].forEach(i=>{if($(i))$(i).checked=st[i]});syncCounts();setTab('findings',false);return true}
+ const t=h.slice(1);if(['findings','flags','rules','plain','about'].includes(t)){setTab(t,false);return true}return false}
 window.addEventListener('hashchange',fromHash);if(!fromHash())setTab('findings',false);
 """
 

@@ -48,7 +48,8 @@ def child(scenario: str, home: str) -> dict:
             time.sleep(0.05)
         out = {"done": app.result is not None,
                "high": app.result.counts()["high"] if app.result else 0,
-               "detail": app.l_detail.cget("text"),
+               "detail": app.l_detail.get("1.0", "end"),
+               "links": sorted(set(app.links.values())),
                "report": bool(app.result and app.result.html_path.exists()),
                "settings": (Path(home) / "settings.json").exists()}
         # the Results tab: a list, and the selected item's lines
@@ -58,6 +59,23 @@ def child(scenario: str, home: str) -> dict:
         app.tree.selection_set(first)
         root.update()
         out["shown"] = app.detail.get("1.0", "end")
+        # sorting: a heading click sorts by it, a second click reverses it
+        app.v_show["low"].set(True)
+        app.sort_by("when")
+        root.update()
+        out["when_desc"] = [app.tree.set(i, "when") for i in app.tree.get_children()]
+        app.sort_by("when")
+        out["when_asc"] = [app.tree.set(i, "when") for i in app.tree.get_children()]
+        app.sort_by("kind")
+        out["kinds"] = [app.tree.set(i, "kind") for i in app.tree.get_children()]
+        out["heading"] = app.tree.heading("kind")["text"]
+        app.sort_by("tier")
+        # a count opens the report in the browser at that view
+        opened = []
+        g.webbrowser.open = lambda url, *a, **k: opened.append(url)
+        app.open_in_report("findings?sev=high")
+        out["opened"] = opened
+        out["jump"] = (g.reports_dir() / "open-finding.html").read_text(encoding="utf-8")
         # "Not a problem": out of the counts, saved, and the report rewritten without it
         high = app.result.counts()["high"]
         app.toggle_dismiss()
@@ -108,6 +126,14 @@ class GuiTest(unittest.TestCase):
         self.assertTrue(out["done"], "the audit didn't finish")
         self.assertGreater(out["high"], 0)
         self.assertIn("refusals and flags", out["detail"])
+        self.assertIn("flags", out["links"])
+        self.assertIn("findings?sev=high", " ".join(out["links"]))
+        self.assertEqual(out["when_desc"], sorted(out["when_desc"], reverse=True))
+        self.assertEqual(out["when_asc"], sorted(out["when_asc"]))
+        self.assertEqual([k.lower() for k in out["kinds"]], sorted(k.lower() for k in out["kinds"]))
+        self.assertTrue(out["heading"].endswith("▲"))
+        self.assertTrue(out["opened"])
+        self.assertIn("#findings?sev=high", out["jump"])
         self.assertTrue(out["report"])
         self.assertTrue(out["settings"])
         self.assertGreater(out["rows"], 0)

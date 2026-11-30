@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,34 @@ from tkinter import font as tkfont  # noqa: E402
 APP = "Driftwatch"
 REPO = "https://github.com/jamesccupps/Driftwatch"
 ICON_PNG = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAALBElEQVR42uWbaXCd1XnHf8857120rxYOso1jy3UIXmGapWlwIGydMtPSVh8oTiBQt7hQDFmoCeMxAzQLS4DEGSCNk0AgYcI0YZgpBhwMxnUydZvgPZaxQ7wIEEK619LVXd9znn54rxJjIvvKYNlSny+auXrv3Pf/P892znn+wuhNoNOw6C0BIJMRTqbV1ioA69sUnvSAnqifstBpOeWt00bvWvFqHtNM+a8HmDHjnIYwCOd4r7NFdbKH+MmEa6CoIj1i6DIF2b5v35b0Ydhk+L2Pk4BOC086gPaZ888zRq9W5QIRmSxiKqNvLExBVVHVHhF9wQuru3dvXXckhlESEH3xjFlnnekI7hLkUhFB1aPRr7lTyvNFrIiIiEFR8PoMys0H9m7ZcTQSRiBgUQDrw/aO+YuN8KCIqfXeeVQVEcOps/bv9gVVj4gYY42qHwJ/3YFXtz0yjOmPJLYjsS8K2Lc+bO+Ye6M19mHUx9X7EBF7ioOPFrT8juq9E0iICf66rrEtM5DatDHCts8fxQMiV5nSMecKY2KPee/CchI0jE/zgDfWBi50V3bv3frokeEgR2R7bZ+xoMNYv1mV5BFVYLyaAh6RkhW3cN/u7V2HV4fDwK2MHjbumyK2GlU/AcBHi6yKEZMMnflWRMjKI0Mgcoups+Z+ErEvq3cOxDKRTNWJtdY7Pb9775YXhzFHK9xZDhiVpYJoVEcmnKkgKqJLj0yCAmhHR0d9Xqv2YkwrqnqKZ/vjywUiol77g1BmljtGMdBpAAq+ep4YO1HBD+cCb4xpdjGZXw598/tdnRpmiwinXIc36oZQEJGR8oAXEVT0Q1HP85aYP3xRJ4/3dTfGUApDCoUixpgRm39RnTy8lTfD+3nviY138EPZLM1NjZwxrZ1sNne0x2PDZwkToc5jrWUwk+HcT3yUNT97hOeefoylSz5DNpcf2RMmSJeHiFAslmhpbuJrd9xCa2szxhiu/YcraJvUQqlUGjknTAQCjDFkhob40o3XMmP6VNLpAYLAsu9AN5nMENbacmGbgARYa0kfGuCSCz/FZy6/jFT6ELFYgIhw7wPfITOUxdoJGgKR6xc5bVILt6/4AqFzhM7R1NTIYz/+Kc+/sIGG+jqc8xOTAGMM2VyelbfexMwZZ5DJZKmrqWH3q3u5676HqK2twXtf8YHnuLIgCOjrT3HV4r+j828upb8/TRALMNaw4vZ76etLEY/Fjhr745YAay2HBgb5yDkLWLF8GYODGVSV5qYGHvruY6x94WUaG+pxzlV6qjy+3D5fKNDa0sQ377mNZDJBoViksbGejb/8X+65/2EaGupxFbj+uCNARPDe473ngbtvY9asGQwOZqiuStLXn+KLt9xJGDqMMRW5/rgiYHiDMziY4Wu3L+eiT59LKpUmCALi8Tg33/oVul79LTU1VRUlvpNKgAhYA0YOd+3oMzkK+FQqzYrlN/DZK/6Wvv4UIDQ1NfD1bzzI0/+5luamBsLQHc/N0hgmMAPFEFJDylBByztUGMwp6SHFafTMkeD7U2mWf+GfWXbdNaRSh/BeaW1t5oc/+ikPrFpNc1PjcYEHCMYsgQmks8r0SYa/XJDg7A8GtNQavFfeSHs27g55dkuRQ1mlrkoAQ+gcmcwQK2+5kWXXX0MqfQjnHK2tzTz7/IssX/FVamqqRxXzJ4UAEcjklSs/meD6i6porhWcjz5HYc5UuGR+nM8tSnDnz3Js2B0SI4cxAffffRuLL7+MVCoC39LSzIaNm1i67FaMMVhrRx33YxoCxkTgb7ikijs6q4kHUHIQOqUn7Xl70KMK+aLS3mT49yW1XPBhy2kfOIOf/PBbLL78Mvr70zjnmdTawn/9YhNXX/tFiqUSsVjsPYGv2ANE5Jj76pFi/lDWc/G8gBsuTtI7ELn3z7cXeXxjgQN9nsAKHzrdsuS8BGe2BxRCuKMzSezjK5nSsZC33+7FGEPbpBaeee5FrrvpVgqFEslEfFT1/rgJEBFKYUh2KFv22coHD7wqQRCw9II2csUI/A9ezvOVp3KUnBJYwSvsej1kw64Sq66q4WOzEoRSoPrttfRPmk08FlDf0MDqR55gxe33YIwh8T6BPyYBIkKhUKRtUgt/fulFGGsqHkARlKKPMaWql+ktuxARdnY77l+TJ7Dw6TlxLv+zBIM5ZfVLebbud/zbUzl+/C8xgiBJ9uAvmTx/CTkX8KUv38n3H/0JdXW1GGPes9tXRICI4JyjsbGeH3znXs5ZOI9CsYip1AvUIYlGcl1P0LPh19TXNLFuR47UkOdPZwR8Y3ENtUkhEcDM0yyfe3iQPT2OX71W4rwzY+RLWf57wxpuW/Usv/7V/9Dc3IT3+r6CPyYB2Vyej33kbBbOn8PB7jew1h5233gsAjwSdxTe6kYkuonsHVCKIcybFlBfJfQcUqxROk4zTGuxvJ4q0TvgMQKxQLj7nvvYtKPE5NZmSqUTc1ofjHyVplRVJdmxs4st23aycMEcioVidL5WiRN4h0k0kmtr582uqNy01gmxALYdcGTyyqR6IREIm/c59vc5quJCa53BA6VQ8ZKktibAhSfuquKoBATWkkof4sp//DznfuKjWGMqvjQUiXJAe/ItPntmNfmi4/yzYqx+qcCO7pDPPz7E3388wWBe+e6LeXoHlNmnW875YEApVNJZ5Xe9IYE5sReVwdEvVJVEIkFvbz+P/ug/RndvIoJ6JYgFLLq5jZltyllTonL41adzPPNKkbXbSngPoVeaawxf/qsqahJCPIBf7C7yRtrTWB01TSeFgGESYrGA5qbG4+oD0lnPQz/Ps+qqGvozytWfStLebHh8Y4GD/Z7AwOzTLUvOSzJnakAxVHJFWP1SgUQA/gTfUweVXa1rxScsh5tzUBuHNVuKfHutZdnFSfqHlAvnxjn/wzH6Moo10FpnCL3ivJKMCTc9McSrPY6GqhO7+mOyF/AKtUnhvjU5+jLK9RcmqU2CEeEDTRLN+AFVMeG1XsedT+V4aWeJhuoTD37MNkOqUJsQvr8+z/rflLh0YYyzp0e7QafwZtqzcXeJNZuL9A/pmIEf0+2wV2isFl5PeR54Nk88gKq4oArZghL6yFPqq8YO/JgSAOA8xANIxiLgTqOWojYpUbPkGVPwY07AcDg4feeMntcTOeRe4XmAMZT4/2OlPwxIlAUH6umZkLNhf2Rs0kMPDA9IrG9TALGyS1Upz9pOTBMxqoqo7AJgfZuassyEhE9uVe/6ygRMyDlBRIxXn7IlvyX66ElfBttp9+zZNKDCWiNGx/uk2EiTokaMivLC/v3bUnR22mg47p2nOA8pKsjEnBNUVFR5MFr8d1SBJx2sNAf3bF/vnXvemMBOKC9QdcYGVp1b1/3bretgpRkemX/XuPz02XP/xHl5RZV4+f8TZVw+NCpn79+z+TcjjMvjodP8rmtbl/f8k4nOv/w4T4gK6oyxFnVL9+/ZvLM8GuxHkMzsVBYtCgZf2bS5rrEtY6y9RFUFVTfuymP5nY0JjA/Dfz24d/u3I8nMM65i0dTUWXOvArtKRGrGl2gKMSYwqj6nqtcf3LP1eyOJpo4pm5syY94csXIXIn8h/F4258uKklOqyUHEmHIbo6rP+dDd3P3a9q3HIZt7t3By2qwFF6jqNSqcL0hbxafDYymcxPeCrBPlewf2bHn+PQon31kdhpPhtLlzm3zOzlOJpLOcZOksUDQib3qVLuLFbQd37uwfjXSW0YmSx4t4uvN9FU8fXT5/qthxyuf/D+3JEf38QgSuAAAAAElFTkSuQmCC"
+COLUMNS = (("tier", 95, "Rank"), ("kind", 185, "Kind"), ("what", 320, "What"), ("project", 125, "Where"),
+           ("when", 128, "When"))
+STAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?")
+
+
+def stamp(f: dw.Finding) -> str:
+    """When it happened, to the minute when the finding says (its place ends "· 2026-11-29 21:16")."""
+    m = STAMP_RE.findall(f.where or "")
+    return max(m, key=len) if m else (f.when or "")
+
+
+def row_values(f: dw.Finding) -> tuple:
+    tier = f.extra.get("kind") if f.category == "transparency" else dw.TIER_NAMES.get(f.severity, f.severity)
+    kind = "Refusals and flags" if f.category == "transparency" else dw.CATEGORIES.get(f.category, (f.category,))[0]
+    return tier, kind, f.title + ("  (seen before)" if f.seen else ""), f.project, stamp(f)
+
+
+def sort_findings(items: list, col: str, desc: bool) -> list:
+    """The list in the order of a column. Ties keep rank, then newest first, so a sort never scrambles the rest."""
+    base = sorted(items, key=stamp, reverse=True)
+    base.sort(key=lambda f: (f.category == "transparency", dw.SEV_RANK[f.severity]))
+    if col == "tier":
+        return list(reversed(base)) if desc else base
+    key = {"kind": lambda f: row_values(f)[1].lower(), "what": lambda f: f.title.lower(),
+           "project": lambda f: (f.project or "").lower(), "when": stamp}[col]
+    return sorted(base, key=key, reverse=desc)
+
+
 SEV_COLORS = {"high": "#b8322a", "medium": "#9a6412", "low": "#4f6378", "info": "#6b6b66"}
 WHO_COLORS = {"you": "#1f5fa8", "pasted": "#1f5fa8", "on": "#1f5fa8", "main": "#1f5fa8", "claude": "#6b4f12",
               "subagent": "#6b4f12", "reasoning": "#6a3d99", "ran": "#2f6b3a", "output": "#2f6b3a", "code": "#2f6b3a",
@@ -309,14 +338,24 @@ class App:
         self.tab_results = tab
         tab.columnconfigure(0, weight=1)
         tab.rowconfigure(2, weight=1)
-        self.l_counts = tk.Text(tab, height=1, borderwidth=0, highlightthickness=0, wrap="word",
+        # The counts and the summary under them are links: each opens that part of the report in your browser.
+        self.l_counts = tk.Text(tab, height=1, borderwidth=0, highlightthickness=0, wrap="word", cursor="arrow",
                                 background=self.root.cget("background"), font=(self.fam, 12, "bold"))
         for k, c in SEV_COLORS.items():
             self.l_counts.tag_configure(k, foreground=c)
         self.l_counts.grid(row=0, column=0, sticky="ew")
-        self.l_detail = ttk.Label(tab, text="", style="Hint.TLabel", wraplength=600, justify="left")
-        self.l_detail.grid(row=1, column=0, sticky="ew", pady=(0, 6))
-        self.wrap_labels.append(self.l_detail)
+        self.l_detail = tk.Text(tab, height=2, borderwidth=0, highlightthickness=0, wrap="word", cursor="arrow",
+                                background=self.root.cget("background"), font=(self.fam, 9), foreground="#6b6b66")
+        self.l_detail.grid(row=1, column=0, sticky="ew", pady=(0, 2))
+        self.links: dict[str, str] = {}
+        for t in (self.l_counts, self.l_detail):
+            t.tag_configure("link", underline=True)
+            t.tag_bind("link", "<Enter>", lambda _e, w=t: w.configure(cursor="hand2"))
+            t.tag_bind("link", "<Leave>", lambda _e, w=t: w.configure(cursor="arrow"))
+            t.configure(state="disabled")
+        ttk.Label(tab, text="Click a count to open those items in your browser. Click a column heading to sort; "
+                            "double-click an item to open it in your browser.",
+                  style="Hint.TLabel").grid(row=3, column=0, sticky="w", pady=(4, 0))
 
         pane = ttk.PanedWindow(tab, orient="vertical")
         pane.grid(row=2, column=0, sticky="nsew")
@@ -340,10 +379,11 @@ class App:
         e.bind("<KeyRelease>", lambda _e: self.fill_tree())
         ttk.Label(flt, text="Find", style="Hint.TLabel").pack(side="right", padx=(8, 4))
 
-        cols = ("tier", "what", "project", "when")
+        cols = ("tier", "kind", "what", "project", "when")
         self.tree = ttk.Treeview(top, columns=cols, show="headings", selectmode="browse", height=6)
-        for c, w, lbl in (("tier", 110, "Rank"), ("what", 420, "What"), ("project", 170, "Where"), ("when", 100, "When")):
-            self.tree.heading(c, text=lbl)
+        self.sort_col, self.sort_desc = "tier", False
+        for c, w, lbl in COLUMNS:
+            self.tree.heading(c, text=lbl, command=lambda c=c: self.sort_by(c))
             self.tree.column(c, width=w, stretch=(c == "what"), anchor="w")
         for k, c in SEV_COLORS.items():
             self.tree.tag_configure(k, foreground=c)
@@ -377,7 +417,7 @@ class App:
         self.detail.configure(state="disabled")
         acts = ttk.Frame(bottom)
         acts.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
-        self.b_inreport = ttk.Button(acts, text="Open in the report", command=self.open_finding, state="disabled")
+        self.b_inreport = ttk.Button(acts, text="Open in browser", command=self.open_finding, state="disabled")
         self.b_inreport.pack(side="left")
         self.b_resume = ttk.Button(acts, text="Copy resume command", command=self.copy_resume, state="disabled")
         self.b_resume.pack(side="left", padx=6)
@@ -409,19 +449,15 @@ class App:
         sel = self.tree.selection()
         self.tree.delete(*self.tree.get_children())
         self.rows = {}
-        order = sorted(self.result.findings, key=lambda f: f.when or "", reverse=True)  # newest first within a rank
-        order.sort(key=lambda f: (f.category == "transparency", dw.SEV_RANK[f.severity]))
-        for f in order:
-            if not self.visible(f):
-                continue
-            tier = f.extra.get("kind") if f.category == "transparency" else dw.TIER_NAMES.get(f.severity, f.severity)
-            what = f.title + ("  (seen before)" if f.seen else "")
+        for c, _w, lbl in COLUMNS:
+            arrow = (" ▼" if self.sort_desc else " ▲") if c == self.sort_col else ""
+            self.tree.heading(c, text=lbl + arrow)
+        for f in sort_findings([f for f in self.result.findings if self.visible(f)], self.sort_col, self.sort_desc):
             iid = f.fingerprint
             if iid in self.rows:
                 continue
             self.rows[iid] = f
-            self.tree.insert("", "end", iid=iid, values=(tier, what, f.project, f.when),
-                             tags=("gone",) if f.dismissed else (f.severity,))
+            self.tree.insert("", "end", iid=iid, values=row_values(f), tags=("gone",) if f.dismissed else (f.severity,))
         if sel and sel[0] in self.rows:
             self.tree.selection_set(sel[0])
             self.tree.see(sel[0])
@@ -431,6 +467,14 @@ class App:
             self.tree.see(first)
         else:
             self.show_finding()
+
+    def sort_by(self, col: str):
+        """A heading click sorts by that column; clicking it again reverses the order. Dates start newest first."""
+        if col == self.sort_col:
+            self.sort_desc = not self.sort_desc
+        else:
+            self.sort_col, self.sort_desc = col, col == "when"
+        self.fill_tree()
 
     def current(self) -> dw.Finding | None:
         sel = self.tree.selection()
@@ -488,7 +532,13 @@ class App:
         f = self.current()
         if f is None or self.result is None:
             return
-        target = self.result.html_path.as_uri() + "#f-" + f.fingerprint
+        self.open_in_report("f-" + f.fingerprint)
+
+    def open_in_report(self, where: str = ""):
+        """Open the report in your browser at a finding ('f-…') or a view ('findings?sev=high&new=1', 'flags')."""
+        if self.result is None:
+            return
+        target = self.result.html_path.as_uri() + ("#" + where if where else "")
         # Windows drops the #part when it opens a file link, so go through a small page that jumps to it.
         jump = reports_dir() / "open-finding.html"
         try:
@@ -832,6 +882,7 @@ class App:
             self.open_report()
 
     def show_counts(self, res: dw.Result):
+        self.links = {}
         live = [f for f in res.findings if not f.dismissed]
         rest = [f for f in live if f.category not in ("transparency", "plain-search")]
         main = [f for f in rest if not (f.channel == "reasoning" and f.extra.get("lowered"))]
@@ -840,7 +891,8 @@ class App:
         self.l_counts.configure(state="normal")
         self.l_counts.delete("1.0", "end")
         for i, sev in enumerate(("high", "medium", "low")):
-            self.l_counts.insert("end", f"{c[sev]} {dw.TIER_NAMES[sev].lower()}{newtag}", sev)
+            self.add_link(self.l_counts, f"{c[sev]} {dw.TIER_NAMES[sev].lower()}{newtag}",
+                          f"findings?sev={sev}" + ("&new=1" if newtag else ""), (sev,))
             if i < 2:
                 self.l_counts.insert("end", "    ")
         self.l_counts.configure(state="disabled")
@@ -848,31 +900,52 @@ class App:
         plain = sum(1 for f in live if f.category == "plain-search")
         nre = sum(1 for f in rest if f.channel == "reasoning" and f.extra.get("lowered"))
         st = res.stats
-        bits = [f"Checked {res.meta['scope']}" + (f" ({st['agent_commits']:,} of {st['commits']:,} commits by an agent)"
-                                                  if st.get("commits") else "")]
+        # (text, where in the report or None)
+        bits = [(f"Checked {res.meta['scope']}" + (f" ({st['agent_commits']:,} of {st['commits']:,} commits by an agent)"
+                                                   if st.get("commits") else ""), None)]
         if st.get("transcripts") or st.get("chats"):
-            bits.append(f"{sum(tk_.values())} refusals and flags")
+            bits.append((f"{sum(tk_.values())} refusals and flags", "flags"))
         if nre:
-            bits.append(f"{nre} only in its reasoning")
+            bits.append((f"{nre} only in its reasoning", "findings?sev=high,medium,low&reason=1"))
         if plain:
-            bits.append(f"{plain} plain-search hit{'s' if plain != 1 else ''} (in the report)")
+            bits.append((f"{plain} plain-search hit{'s' if plain != 1 else ''}", "plain"))
         nd = sum(1 for f in res.findings if f.dismissed)
         if nd:
-            bits.append(f"{nd} marked not a problem")
+            bits.append((f"{nd} marked not a problem", "findings?sev=high,medium,low&gone=1"))
         if st.get("second_opinions"):
-            bits.append(f"{st['second_opinions']} second opinions")
-        lines = [" · ".join(bits) + "."] + [f"Note: {e}" for e in res.errors]
-        self.l_detail.configure(text="\n".join(lines))
+            bits.append((f"{st['second_opinions']} second opinions", None))
+        t = self.l_detail
+        t.configure(state="normal")
+        t.delete("1.0", "end")
+        for i, (text, where) in enumerate(bits):
+            if i:
+                t.insert("end", " · ")
+            if where:
+                self.add_link(t, text, where)
+            else:
+                t.insert("end", text)
+        t.insert("end", ".")
+        for e in res.errors:
+            t.insert("end", f"\nNote: {e}")
+        t.configure(height=1 + len(res.errors), state="disabled")
+
+    def add_link(self, t: tk.Text, text: str, where: str, tags: tuple = ()):
+        """Text that opens the report at `where` when clicked."""
+        tag = f"to-{len(self.links)}"
+        self.links[tag] = where
+        t.insert("end", text, ("link", tag) + tags)
+        t.tag_bind(tag, "<Button-1>", lambda _e, w=where: self.open_in_report(w))
 
     def clear_results(self):
         self.result = None
         self.tree.delete(*self.tree.get_children())
         self.rows = {}
         self.show_finding()
-        self.l_detail.configure(text="")
-        self.l_counts.configure(state="normal")
-        self.l_counts.delete("1.0", "end")
-        self.l_counts.configure(state="disabled")
+        self.links = {}
+        for t in (self.l_detail, self.l_counts):
+            t.configure(state="normal")
+            t.delete("1.0", "end")
+            t.configure(state="disabled")
 
     def idle(self, text: str):
         self.say(text)
