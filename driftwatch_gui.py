@@ -108,7 +108,7 @@ class App:
         self.result: dw.Result | None = None
 
         root.title(APP)
-        root.minsize(760, 640)
+        root.minsize(720, 560)
         self.dismissed = load_dismissed()
         self.rows: dict[str, dw.Finding] = {}
         self.icon = None
@@ -332,16 +332,16 @@ class App:
         self.v_reason = tk.BooleanVar(value=False)
         self.v_gone = tk.BooleanVar(value=False)
         ttk.Checkbutton(flt, text="Refusals and flags", variable=self.v_flags, command=self.fill_tree).pack(side="left", padx=(10, 0))
-        ttk.Checkbutton(flt, text="Only in its reasoning", variable=self.v_reason, command=self.fill_tree).pack(side="left", padx=(10, 0))
+        ttk.Checkbutton(flt, text="Reasoning only", variable=self.v_reason, command=self.fill_tree).pack(side="left", padx=(10, 0))
         ttk.Checkbutton(flt, text="Not a problem", variable=self.v_gone, command=self.fill_tree).pack(side="left", padx=(10, 0))
         self.v_find = tk.StringVar()
-        e = ttk.Entry(flt, textvariable=self.v_find, width=18)
+        e = ttk.Entry(flt, textvariable=self.v_find, width=14)
         e.pack(side="right")
         e.bind("<KeyRelease>", lambda _e: self.fill_tree())
-        ttk.Label(flt, text="Search", style="Hint.TLabel").pack(side="right", padx=(10, 4))
+        ttk.Label(flt, text="Find", style="Hint.TLabel").pack(side="right", padx=(8, 4))
 
         cols = ("tier", "what", "project", "when")
-        self.tree = ttk.Treeview(top, columns=cols, show="headings", selectmode="browse", height=9)
+        self.tree = ttk.Treeview(top, columns=cols, show="headings", selectmode="browse", height=6)
         for c, w, lbl in (("tier", 110, "Rank"), ("what", 420, "What"), ("project", 170, "Where"), ("when", 100, "When")):
             self.tree.heading(c, text=lbl)
             self.tree.column(c, width=w, stretch=(c == "what"), anchor="w")
@@ -354,7 +354,7 @@ class App:
         ysb.grid(row=1, column=1, sticky="ns")
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self.show_finding())
         self.tree.bind("<Double-1>", lambda _e: self.open_finding())
-        pane.add(top, weight=3)
+        pane.add(top, weight=2)
 
         bottom = ttk.Frame(pane)
         bottom.columnconfigure(0, weight=1)
@@ -382,7 +382,7 @@ class App:
         self.b_resume.pack(side="left", padx=6)
         self.b_dismiss = ttk.Button(acts, text="Not a problem", command=self.toggle_dismiss, state="disabled")
         self.b_dismiss.pack(side="right")
-        pane.add(bottom, weight=2)
+        pane.add(bottom, weight=3)
 
     # ------------------------------------------------------------------ results list
     def visible(self, f: dw.Finding) -> bool:
@@ -840,23 +840,20 @@ class App:
         plain = sum(1 for f in live if f.category == "plain-search")
         nre = sum(1 for f in rest if f.channel == "reasoning" and f.extra.get("lowered"))
         st = res.stats
-        lines = [f"Checked: {res.meta['scope']}."]
-        if st.get("commits"):
-            lines.append(f"{st['agent_commits']:,} of {st['commits']:,} commits were marked as agent work.")
+        bits = [f"Checked {res.meta['scope']}" + (f" ({st['agent_commits']:,} of {st['commits']:,} commits by an agent)"
+                                                  if st.get("commits") else "")]
         if st.get("transcripts") or st.get("chats"):
-            flags = ", ".join(f"{n} {dw.lc_first(k)}" for k, _ in dw.TRANSPARENCY_KINDS for n in [tk_.get(k, 0)] if n)
-            lines.append("Refusals and flags: " + (flags or "none") + ".")
+            bits.append(f"{sum(tk_.values())} refusals and flags")
         if nre:
-            lines.append(f"Only in its reasoning: {nre} (ranked a step lower; tick the box to list them).")
+            bits.append(f"{nre} only in its reasoning")
         if plain:
-            lines.append(f"Plain search: {plain} place{'s' if plain != 1 else ''} the checks didn't flag (listed in the report).")
+            bits.append(f"{plain} plain-search hit{'s' if plain != 1 else ''} (in the report)")
         nd = sum(1 for f in res.findings if f.dismissed)
         if nd:
-            lines.append(f"You marked {nd} as not a problem.")
+            bits.append(f"{nd} marked not a problem")
         if st.get("second_opinions"):
-            lines.append(f"Second opinions: {st['second_opinions']}.")
-        for e in res.errors:
-            lines.append(f"Note: {e}")
+            bits.append(f"{st['second_opinions']} second opinions")
+        lines = [" · ".join(bits) + "."] + [f"Note: {e}" for e in res.errors]
         self.l_detail.configure(text="\n".join(lines))
 
     def clear_results(self):
@@ -975,10 +972,11 @@ def main(argv=None):
     if "--demo" in argv or "--selftest" in argv:
         os.environ.setdefault("DRIFTWATCH_HOME", str(Path(__import__("tempfile").mkdtemp(prefix="driftwatch-home-"))))
     root = tk.Tk()
-    if "--screenshot" in argv:
-        root.geometry("1000x760+20+20")
-    else:
-        root.geometry("980x760")
+    # As big as it's useful, but never taller than the screen minus the taskbar (1366x768 laptops are common).
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    w, h = min(980, sw - 40), min(760, sh - 110)
+    root.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h - 60) // 2)}"
+                  if "--screenshot" not in argv else f"{w}x{h}+8+8")
     app = App(root)
     if "--selftest" in argv:  # CI: the window builds and closes
         root.after(800, root.destroy)
@@ -1001,6 +999,11 @@ def main(argv=None):
                 root.after(300, after_run)
                 return
             if shot:
+                # show a conversation finding: what you said, what Claude ran and printed, what it said
+                pick = next((f.fingerprint for f in app.rows.values() if f.category == "claim-mismatch"), None)
+                if pick:
+                    app.tree.selection_set(pick)
+                    app.tree.see(pick)
                 root.after(700, lambda: (grab(root, shot), root.destroy()))
         root.after(900, app.start)
         root.after(1500, after_run)

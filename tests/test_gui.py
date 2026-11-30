@@ -107,7 +107,7 @@ class GuiTest(unittest.TestCase):
         out = run_child("audit", self.home.name)
         self.assertTrue(out["done"], "the audit didn't finish")
         self.assertGreater(out["high"], 0)
-        self.assertIn("Refusals and flags", out["detail"])
+        self.assertIn("refusals and flags", out["detail"])
         self.assertTrue(out["report"])
         self.assertTrue(out["settings"])
         self.assertGreater(out["rows"], 0)
