@@ -41,10 +41,10 @@ Gemini then checked the fixes, in a new chat. It called eight closed and sound a
 fixed: a rule claiming your decision still counted when "is fine" was about something else in your message, or on a
 one-word quote; a memory file's description could still cover an unrelated rule in the file; the old
 `Driftwatch.exe` wasn't put back if an antivirus had already removed the new one; and the review bundle could leave
-out files outside the folders it listed.
+out files outside the folders it listed. A third pass found nothing new.
 
-[REVIEW.md](REVIEW.md#a-third-outside-review-141) has every point and what was done, and [reviews/](reviews/) both
-reviews in full. The window's About box, the README and the
+[REVIEW.md](REVIEW.md#a-third-outside-review-141) has every point and what was done, and [reviews/](reviews/) each
+review in full. The window's About box, the README and the
 website now say the code has been reviewed by other AI models, and that these aren't a security firm's audit.
 
 ## 1.4.0 (2026-12-01)

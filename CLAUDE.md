@@ -60,8 +60,10 @@ python driftwatch.py --repos . --all-commits --open
 
 1. Bump `VERSION` (driftwatch.py) and `version` (pyproject.toml). A test checks they agree, along with
    `release-notes/vX.Y.Z.md` and a `CHANGELOG.md` entry.
-2. The owner has every change since the last outside review reviewed (`tools/review_bundle.py <last reviewed
-   commit>`). Its answer goes in `reviews/` and each point into REVIEW.md, fixed or answered, before the release.
+2. The owner has every change to code, tests or the build since the last outside review reviewed
+   (`tools/review_bundle.py <last reviewed commit>`; REVIEW.md's "Outside reviews" names it). Its answer goes in
+   `reviews/` and each point into REVIEW.md, fixed or answered, before the release. Docs that only record a review's
+   outcome don't need another round.
    Ask the owner before tagging. Tag `vX.Y.Z` and push it.
 3. `release.yml` tests, builds `Driftwatch.exe`, runs it, and attaches the exe, the zip and `SHA256SUMS.txt`.
    A file on a release is never replaced; a bad file is fixed with a new version.

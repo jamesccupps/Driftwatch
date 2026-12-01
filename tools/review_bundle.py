@@ -96,9 +96,10 @@ def main(argv: list[str]) -> int:
         d = git("diff", f"{base}..HEAD", "--", *paths)
         if d.strip():
             sections.append((f"`git diff {base}..HEAD -- {' '.join(paths)}`", "", "diff", d))
-    rest = uncovered(git("diff", "--name-only", f"{base}..HEAD").splitlines())
+    # --no-renames: a file moved out of the listed folders shows both its old path and its new one
+    rest = uncovered(git("diff", "--name-only", "--no-renames", f"{base}..HEAD").splitlines())
     if rest:
-        d = git("diff", f"{base}..HEAD", "--", *rest)
+        d = git("diff", "--no-renames", f"{base}..HEAD", "--", *rest)
         sections.append((f"`git diff {base}..HEAD` for everything else", ", ".join(f"`{r}`" for r in rest), "diff", d))
     stat = git("diff", "--stat", f"{base}..HEAD")
     parts += [f"- {title}" for title, *_ in sections] + ["", "Files changed:", "", "```", stat.rstrip(), "```", ""]

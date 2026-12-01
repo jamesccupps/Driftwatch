@@ -32,8 +32,8 @@ yourself.
 
 ## Outside reviews
 
-Driftwatch has been reviewed four times by AI models other than the one that writes it: another model read 1.1.0,
-and Google's Gemini read 1.3.0, then every change from 1.3.0 to 1.4.1, then the fixes for that review. James ran
+Driftwatch has been reviewed five times by AI models other than the one that writes it: another model read 1.1.0,
+and Google's Gemini read 1.3.0, then every change from 1.3.0 to 1.4.1, then two rounds of fixes for that review. James ran
 each review and passed the answer back; every point was checked against the code, and what was done about each is
 below. These are reviews by other AI models, not an audit by a security firm, and the checking was done by Claude,
 the author. So the full text of the reviews since 1.4.1 is in [reviews/](reviews/), next to what was done about
@@ -192,6 +192,12 @@ tests:
    does.
 4. `tools/review_bundle.py` showed diffs only for the folders it lists, so a change to `pyproject.toml` or a new
    module would have been left out of a review. Anything else that changed gets its own section now.
+
+A third pass on those four fixes (`tools/review_bundle.py cc58a08`, commit b779cab;
+[its answer](reviews/gemini-1.4.1-round3.md)) found no new problems and called all four closed. Its one note: a file
+renamed from outside the bundle's folders would have shown only its new path. The bundle lists renames as a
+deletion and an addition now (`--no-renames`). That two-line change to the bundle tool, which isn't part of what
+ships, is the only change since; the next review starts from b779cab.
 
 ## Every judgement call that lowers the count
 
