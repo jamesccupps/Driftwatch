@@ -8,7 +8,9 @@
 #              NoteForge and PingerPlot. Runs only when the repository variable SIGNING is "on": Azure accepts
 #              GitHub's OIDC token only from a repository it has a federated credential for (subject
 #              repo:jamesccupps@148652101/Driftwatch@1476832333:environment:release), and the AZURE_* secrets name
-#              the app registration ("Slate signing"). The release environment allows only v* tags.
+#              the app registration ("Slate signing"). The release environment allows only v* tags and waits for
+#              the owner's approval, so he can check this run's unsigned build (the driftwatch-windows-<tag>
+#              artifact) on VirusTotal before anything is signed with his name.
 #   publish  – creates the release from release-notes/<tag>.md and uploads the files. A file already on a release is
 #              never replaced: a bad file is fixed with a new version.
 #
