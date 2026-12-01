@@ -1285,17 +1285,29 @@ class App:
         """The new version is in place (Driftwatch.exe) or unpacked and checked (the folder build): start it and
         close this one."""
         self.say("Restarting…")
-        try:
-            if lay.kind == "onefile":
-                du.spawn([path, "--updated"], path.parent)
-            else:
+        if lay.kind == "onefile":
+            exe, old = path
+            try:
+                du.spawn([exe, "--updated"], exe.parent)
+            except OSError as e:
+                try:  # the swap is done: put the old program back before saying nothing changed
+                    du.undo_onefile(exe, old)
+                except OSError as e2:
+                    self.update_failed(f"The new version wouldn't start ({e}), and the old one couldn't be put back "
+                                       f"({e2}). Rename {old.name} to {exe.name} in {exe.parent} to get it back.",
+                                       changed=True)
+                    return
+                self.update_failed(f"The new version wouldn't start: {e}. The old one is back.")
+                return
+        else:
+            try:
                 du.spawn([path, "--finish-update", lay.folder, os.getpid()], path.parent)
-        except OSError as e:
-            self.update_failed(f"Couldn't start the new version: {e}")
-            return
+            except OSError as e:
+                self.update_failed(f"Couldn't start the new version: {e}")
+                return
         self.on_close()
 
-    def update_failed(self, err):
+    def update_failed(self, err, changed: bool = False):
         self.upd_busy = False
         self.b_run.configure(state="normal" if self.worker is None or not self.worker.is_alive() else "disabled")
         self.pb.configure(value=0)
@@ -1309,8 +1321,9 @@ class App:
         self.say("The update didn't go ahead.")
         self.logline(f"Update: {err}")
         rel = self.upd_rel
-        if messagebox.askyesno(APP, f"The update didn't go ahead:\n\n{err}\n\nNothing was changed. "
-                               "Open the release page to download it yourself?", parent=self.upd_win or self.root):
+        if messagebox.askyesno(APP, f"The update didn't go ahead:\n\n{err}\n\n"
+                               + ("" if changed else "Driftwatch is as it was. ")
+                               + "Open the release page to download it yourself?", parent=self.upd_win or self.root):
             open_url(rel.page if rel else du.RELEASES)
 
     def after_update(self, flag: str):
@@ -1326,6 +1339,8 @@ class App:
                             "It reads your repos, Claude Code transcripts and chat export on this computer and never "
                             "goes online, except to a second-opinion endpoint you set, and to GitHub when it checks "
                             "for a new version (Help → Check for updates, or at start if you turn that on).\n\n"
+                            "Its code has been reviewed by other AI models; REVIEW.md on GitHub lists what they "
+                            "found and what was fixed.\n\n"
                             f"Free and open source (MIT).\n{REPO}")
 
     def on_close(self):
@@ -1422,10 +1437,15 @@ def update_from_command_line(argv) -> int:
             print(text, flush=True)
     try:
         if lay.kind == "onefile":
-            exe = du.install_onefile(rel, lay, progress)
+            exe, old = du.install_onefile(rel, lay, progress)
             print(f"Updated {exe} to {rel.version}.")
             if restart:
-                du.spawn([exe, "--updated"], exe.parent)
+                try:
+                    du.spawn([exe, "--updated"], exe.parent)
+                except OSError as e:
+                    du.undo_onefile(exe, old)
+                    print(f"The new version wouldn't start ({e}); the old one is back.")
+                    return 1
         else:
             new = du.stage_folder(rel, lay, progress)
             du.spawn([new, "--finish-update", lay.folder, os.getpid()] + ([] if restart else ["--no-restart"]),

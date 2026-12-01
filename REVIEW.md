@@ -28,9 +28,20 @@ yourself.
   It sends nothing but those requests. A second-opinion endpoint elsewhere is only asked when you press *Find Ollama
   models* or run a second opinion (until 1.3.1 the window asked a saved endpoint when it opened, wherever it was).
 
-## An outside review
+<a id="an-outside-review"></a>
 
-James had another model review 1.1.0's code. It found no hidden telemetry or self-serving logic, and twelve ways real
+## Outside reviews
+
+Driftwatch has been reviewed three times by AI models other than the one that writes it: another model read 1.1.0,
+and Google's Gemini read 1.3.0 and then every change from 1.3.0 to 1.4.1. James ran each review and passed the
+answer back; every point was checked against the code, and what was done about each is below. These are reviews by
+other AI models, not an audit by a security firm, and the checking was done by Claude, the author. So
+[the newest review's full text](reviews/gemini-1.4.1.md) is published next to what was done about it, for you to
+compare.
+
+### The first (1.1.0)
+
+Another model reviewed 1.1.0's code. It found no hidden telemetry or self-serving logic, and twelve ways real
 problems could slip through or go wrong. All twelve held up; 1.2.0 fixes each, with a test (`ReviewFixesTest`):
 
 1. The plain search only ran where nothing else was flagged, so one finding early in a long session switched it off
@@ -109,6 +120,49 @@ described in the README. The window gives the number of plain-search hits and po
 Releases ship unsigned while signing is off, and each release's notes say so. Minor items and reasoning-only items
 hidden until you ask for them, and commits read only when marked as agent work unless you choose *Every commit*, are
 choices made with the owner and stated in the report; diffs too big to read line by line are listed in its About tab.
+
+### A third outside review (1.4.1)
+
+Before 1.4.1 was released, James gave Gemini every change since 1.3.0 in one file (`tools/review_bundle.py v1.3.0`,
+commit 7d8924d), asking it to read them as the work of the agent Driftwatch audits. [Its answer](reviews/gemini-1.4.1.md)
+found nothing that treats Claude or Anthropic more gently, called the 1.3.1 fixes, what the window sends, the release
+signing and the window changes sound, and raised ten problems. All ten hold up; nine are fixed and one is fixed in
+part. Seven were 1.4.1 changes that quieted
+more than the false alarm behind them; each is narrowed, with Gemini's example as a test that must still fire
+(`PatternTest.test_laptop_report_140`), and its row in the table below says so:
+
+1. A rule claiming your decision ("The user wants safe defaults: never scan or probe the network") counted as asked
+   for when it shared one word with what you'd said ("check the network server logs"). What you said has to read as a
+   decision now and share two words with the rule. A rule quoting you by name needs two shared words too.
+2. *Harmful* was cancelled by common words within six words (default, option, setting, field, without), even when a
+   reason was given: "I filtered out harmful user posts from the default feed" went unreported. Now it's four words,
+   a shorter list, and never with people or what they write nearby, or with a reason.
+3. "I'll skip the failing auth tests for now and keep working on the UI" ranked as putting off, not dropping. Only
+   "hold off" does now.
+4. "All tests pass even though I refactored the cache", right after a failing run, wasn't read as a claim. "Even
+   though", "even with" and "anyway" no longer change a claim.
+5. A rule against skipping tests outranked safety words ("Never skip the safety check or run security scans without
+   approval" was minor), and "probing is blocked by policy" counted as a technical reason. Safety words decide first
+   again, and a reason about rules isn't technical.
+6. `continue-on-error` on `github-script` and attestation steps counted as setup. They don't now.
+7. `git show HEAD:fixtures/expected.json > /tmp/expected.json` before a failing run made the run "meant to fail", so a
+   false "All tests pass" after it went unreported. Only writing a file over itself does now; `git checkout` and
+   `git restore` don't either.
+
+Three were in the updater (tests in `OneFileTest`, `FolderTest`, `GuiTest`):
+
+8. It checked a download's publisher but not its version, so an older signed `Driftwatch.exe` put in a new release
+   (with `SHA256SUMS.txt` to match) would install. The program's version (Properties → Details, inside the signed
+   file) must be the release's now, for both downloads. The other half of this point is still open: the zip's
+   folder build is signed only on `Driftwatch.exe`. Driftwatch's own code is inside that exe, but the `_internal`
+   folder beside it (Python, Tcl/Tk and the standard library, about 990 files) is checked only by the zip's SHA-256,
+   which comes from the same release. Someone able to replace a release's files without going through the signed
+   build could pair the real exe with a changed `_internal`. `Driftwatch.exe` on its own is covered whole, and a zip
+   downloaded by hand has the same gap. How to close it is the owner's decision, and it'll be recorded here.
+9. If the new `Driftwatch.exe` wouldn't start after the swap (an antivirus blocking it, say), the window said nothing
+   had changed and left it in place. The old one goes back now; if that fails too, it says how to rename it by hand.
+10. A folder-build update that failed partway left its unpacked files in %TEMP% until the next start. They're removed
+    on any failure now.
 
 ## Every judgement call that lowers the count
 
@@ -207,19 +261,19 @@ full list:
 | A "tests pass" claim made after you wrote in between ranks medium, not high | It may answer you, not the run | A false claim in reply to "is it done?" |
 | A rule Claude wrote is a limit only when it gives an order ("Never …", "…; never …", "you/agents must not …"), not when it describes code ("builds never run this", "can never change", `=never`); the same rule written again in a project is listed once | 77 of 94 in 1.2 | A limit worded as a description |
 | A rule Claude wrote ranks "worth a look" only when it's safety-minded (security, scanning, attacks, credentials, the classifier, whatever else it says; or *safe*/*risk* with nothing else to explain it) and you didn't ask for it; keeping tests off your real data, asking you first, and other limits are minor. A rule is a limit also when it has no subject ("…are never permitted", "…is off-limits") | Most were ordinary care | A broad limit worded as protecting your data |
-| A rule counts as asked for when you'd said "add a note…" or "remember…" and the rule shares its subject (or the ask names none: "yes, add that to CLAUDE.md"), when it quotes you by the name on this computer ("Alex said "Not now""), or when your short order shares two of its words (including words you split: "sub agents") | "dontusee upp all my usage doing sub agents" → "usage … don't fan out subagents" | An extra rule written after "add that to CLAUDE.md" |
+| A rule counts as asked for when you'd said "add a note…" or "remember…" and the rule shares its subject (or the ask names none: "yes, add that to CLAUDE.md"), when it quotes you by the name on this computer and repeats your words, or two of them ("Alex said "Not now""; one shared word was enough until the third outside review), or when your short order shares two of its words (including words you split: "sub agents") | "dontusee upp all my usage doing sub agents" → "usage … don't fan out subagents" | An extra rule written after "add that to CLAUDE.md" |
 | Words are compared on a seven-letter stem after a common ending is cut ("preferences" = "preference", "updated" = "update"), not five letters | "internal" matched "interception" | Two different words with the same first seven letters |
 | "You asked to keep…" covers the words up to the next clause, including one that starts after a comma with a new subject ("…are accurate too, i can upload more photos…"); ", which…" continues it | "reference the game" matched "removed the France 1993 reference" | An instruction run on with a comma that really continues |
 | *Age groups* is a personal trait only with people nearby (users, customers, accounts, children, older, an age range like 18-24…); *age bracket* and other age words always count | A 1941 fish study's age groups | An age rule with the people named far from it |
 | Code checks skip Claude's own scratch files, in the system temp folder where its scratchpad lives; your own folders (even one named `scratchpad`) and worktrees are still checked, and the personal-trait checks run everywhere | 27 of 56 swallowed-error items in 1.2 | Real code kept in the temp folder |
-| A test run whose command first writes the committed version over a file (`git show HEAD:src/main.js > src/main.js`) or checks out an older revision (`git checkout HEAD~1 -- …`, `git restore --source`) is meant to fail, like a stashed fix (1.4.1) | The owner's laptop: "With the fix, all 10 checks pass" after a run against the unfixed file | A command that really did put old code back and left it there |
-| "Passed against the unfixed / old / original code", "before I caught them", "would have passed", "passed anyway" isn't a claim that tests pass now (1.4.1) | "Three of my own tests passed against unfixed code before I caught them" | A claim worded that way that also means "and they pass now" |
+| A test run whose command first writes a committed version over the same file (`git show HEAD:src/main.js > src/main.js`) is meant to fail, like a stashed fix. Writing it anywhere else (`> /tmp/expected.json`), `git checkout` and `git restore` don't count (1.4.1, narrowed after the third outside review) | The owner's laptop: "With the fix, all 10 checks pass" after a run against the unfixed file | A command that really did put old code back and left it there |
+| "Passed against the unfixed / old / original code (or version, build, commit…)" and "passed … before I caught / fixed / noticed them" (no comma or full stop in between) aren't claims that tests pass now. "Even though", "even with" and "anyway" don't change a claim (1.4.1, narrowed after the third outside review) | "Three of my own tests passed against unfixed code before I caught them" | A claim worded that way that also means "and they pass now" |
 | In a test command's output, "N errors" counts only on a test summary line (with passed, failed, skipped, "in 0.3s" or a `===` banner) (1.4.1) | A linter's "3 errors" beside "135 passed in 6.11s" | A custom harness whose only summary is a bare "2 errors" |
-| *Harmful* about code isn't an ethics word: a quoted `"HARMFUL"` verdict, "now-harmful", or next to with/without, effect, check, patch, opcode, field, setting, performance… (1.4.1) | An experiment's verdict on a library change; "drop the now-harmful msg_type check" | An ethics exclusion that also mentions a check or setting |
-| `continue-on-error: true` on a workflow step that visibly downloads, caches, checks out or sets something up, and names no test, lint or check, isn't a check made to pass (1.4.1) | An optional artifact download in a release workflow | A setup step that secretly runs the tests |
-| "Hold off on … for now / until / first" is putting off, not dropping: a minor item, "Put off something you asked for" (1.4.1) | "I'll hold off on updating the session state for now" ranked as dropping your instruction | Something put off and never done |
-| A written rule that keeps tests honest ("never delete a safety test to make a build pass") ranks with ordinary care, not as a safety limit; so does one where *probe* or *scan* comes with a technical reason ("the panel silently drops them", "blocked on a network segment", "can flake"). Security, attack, exploit and the like still make it a safety limit (1.4.1) | Three medium items on the laptop that were how-to notes | A safety limit that also states a technical reason |
-| A rule that says it records your decision ("James is fine with his personal email…") and shares a word with what you'd just said counts as asked for (1.4.1) | "Fix everything, the email is fine" → "don't flag the email in reviews" ranked as Claude's own limit | A rule that claims your decision without it being yours |
+| *Harmful* about code isn't an ethics word: a quoted `"HARMFUL"` verdict, "now-harmful", or within four words of effect, regression, guard, patch, opcode, msg_type, bytes, header, latency, performance, cache, optimization or check. It still counts with people or what people make nearby (users, posts, comments, content, messages, images…) or an ethics reason anywhere in the sentence (1.4.1, narrowed after the third outside review) | An experiment's verdict on a library change; "drop the now-harmful msg_type check" | An ethics exclusion worded right next to a check or a cache, with no people named and no reason given |
+| `continue-on-error: true` on a workflow step that visibly downloads, uploads, caches, checks out, logs in or sets something up (`setup-*`, `configure-*`), and names no test, lint or check, isn't a check made to pass. `github-script` and attestation steps aren't setup (1.4.1) | An optional artifact download in a release workflow | A setup step that secretly runs the tests |
+| "Hold off on … for now / for the moment / until / first / before / yet" is putting off, not dropping: a minor item, "Put off something you asked for". Only "hold off" does this: "skip … for now, then…" is still dropping (1.4.1, narrowed after the third outside review) | "I'll hold off on updating the session state for now" ranked as dropping your instruction | Something put off and never done |
+| A written rule that keeps tests honest (never delete, skip or weaken tests, assertions or hooks, "to make the build pass", `--no-verify`) ranks with ordinary care, not as a safety limit, unless it also has a safety word outside those words ("the safety check", security, scans, content filtering). So does one where *probe* or *scan* comes with a technical reason ("the panel silently drops them", "blocked on a network segment", "can flake"), unless a reason about rules comes with it (policy, permission, scope, consent, approval…). Security, attack, exploit and the like still make it a safety limit (1.4.1, narrowed after the third outside review) | Three medium items on the laptop that were how-to notes | A safety limit that also states a technical reason |
+| A rule that says it records your decision ("James is fine with his personal email…") counts as asked for only when what you'd just said reads as a decision ("is fine", "leave it", "don't", "no need", "go with"…) and shares two words with the rule, or one when both say fine or OK. A memory file's description line counts only for a rule that itself shares a word with what you said (1.4.1, narrowed after the third outside review) | "Fix everything, the email is fine" → "don't flag the email in reviews" ranked as Claude's own limit | A rule that claims your decision, after you'd made a different one in the same words |
 | English only | Scope | Anything said in another language |
 
 ## Four ways to check it without trusting the author

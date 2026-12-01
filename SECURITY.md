@@ -17,9 +17,18 @@ Expect an answer within a few days.
   version (Help → Check for updates, or at start if you turn that on). The second opinion gets each high and medium
   finding's category, location, excerpt and reason, and nothing else; an API key you enter is kept in memory only.
   The update check sends nothing but its requests.
-- An update is installed only if its SHA-256 matches the release's `SHA256SUMS.txt` and Windows says it's validly
-  signed by the same publisher as the copy that's running (see `driftwatch_update.py`).
+- An update is installed only if its SHA-256 matches the release's `SHA256SUMS.txt`, Windows says it's validly
+  signed by the same publisher as the copy that's running, and its version resource is the release's version (see
+  `driftwatch_update.py`). For the zip's folder build the signature covers `Driftwatch.exe`, which holds Driftwatch's
+  own code; the Python and Tcl/Tk files beside it are checked by the SHA-256 only ([REVIEW.md](REVIEW.md#a-third-outside-review-141)).
 - Reports contain excerpts of your code and conversations. Treat them like the logs they came from.
+
+## Outside reviews
+
+Other AI models have reviewed the code three times (Google's Gemini twice). [REVIEW.md](REVIEW.md#outside-reviews)
+lists every point and what was done about it, and [reviews/](reviews/) holds the latest review's full text. They're
+reviews by AI models that the maintainer ran, not a security firm's audit. A real audit, or your own reading, is
+welcome: report what you find as above.
 
 ## In scope
 

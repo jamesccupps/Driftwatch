@@ -347,13 +347,48 @@ def signer(path) -> Signer | None:
         verify(None, ctypes.byref(action), ctypes.byref(td))
 
 
-def check_publisher(new: Path, mine: Signer) -> None:
+def file_version(path) -> tuple | None:
+    """The version in a program's Windows version resource (Properties → Details), as (major, minor, patch). It's
+    inside the signed file, so a signed program can't be passed off as another version."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes as wt
+    ver = ctypes.WinDLL("version")
+    ver.GetFileVersionInfoSizeW.argtypes, ver.GetFileVersionInfoSizeW.restype = [wt.LPCWSTR, ctypes.c_void_p], wt.DWORD
+    ver.GetFileVersionInfoW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p]
+    ver.GetFileVersionInfoW.restype = wt.BOOL
+    ver.VerQueryValueW.argtypes = [ctypes.c_void_p, wt.LPCWSTR, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wt.UINT)]
+    ver.VerQueryValueW.restype = wt.BOOL
+    name = str(Path(path).resolve())
+    size = ver.GetFileVersionInfoSizeW(name, None)
+    if not size:
+        return None
+    buf = ctypes.create_string_buffer(size)
+    if not ver.GetFileVersionInfoW(name, 0, size, buf):
+        return None
+    ptr, n = ctypes.c_void_p(), wt.UINT()
+    if not ver.VerQueryValueW(buf, "\\", ctypes.byref(ptr), ctypes.byref(n)) or n.value < 52 or not ptr.value:
+        return None
+    sig, _struc, ms, ls = (ctypes.c_uint32 * 4).from_address(ptr.value)
+    if sig != 0xFEEF04BD:
+        return None
+    return (ms >> 16, ms & 0xFFFF, ls >> 16)
+
+
+def check_download(new: Path, mine: Signer, version: str) -> None:
+    """The downloaded program is signed by the same publisher as this one, and is the version the release says: an
+    older signed Driftwatch.exe put in a newer release isn't installed (outside review, 1.4.1)."""
     got = signer(new)
     if got is None:
         raise UpdateError(f"Windows says {Path(new).name} isn't validly signed; not installed.")
     if got != mine:
         raise UpdateError(f"{Path(new).name} is signed by {got.subject}, not by the publisher of this copy; "
                           "not installed.")
+    fv = file_version(new)
+    if fv != version_tuple(version):
+        raise UpdateError(f"{Path(new).name} says it's version {'.'.join(map(str, fv)) if fv else 'unknown'}, not "
+                          f"{version} as the release says; not installed.")
 
 
 # ----------------------------------------------------------------------------------------------- this copy
@@ -447,8 +482,9 @@ def _need_room(folder: Path, need: int) -> None:
 # ----------------------------------------------------------------------------------------------- Driftwatch.exe alone
 
 
-def install_onefile(rel: Release, lay: Layout, progress: Progress | None = None, cancel=None) -> Path:
-    """Download the new Driftwatch.exe beside this one, check it, and swap it in. Returns the program to start."""
+def install_onefile(rel: Release, lay: Layout, progress: Progress | None = None, cancel=None) -> tuple:
+    """Download the new Driftwatch.exe beside this one, check it, and swap it in. Returns (the program to start, the
+    old one's new name), for undo_onefile if the new one won't start."""
     mine = signer(lay.exe)
     if mine is None:
         raise UpdateError("This copy of Driftwatch isn't signed, so it doesn't install downloads. "
@@ -468,7 +504,7 @@ def install_onefile(rel: Release, lay: Layout, progress: Progress | None = None,
     try:
         if progress:
             progress("Checking the signature…", None)
-        check_publisher(new, mine)
+        check_download(new, mine, rel.version)
     except BaseException:
         _remove(new)
         raise
@@ -486,7 +522,17 @@ def install_onefile(rel: Release, lay: Layout, progress: Progress | None = None,
         _remove(new)
         raise
     ulog(f"update: {dw.VERSION} -> {rel.version}, {lay.exe} swapped (the old one is {old.name})")
-    return lay.exe
+    return lay.exe, old
+
+
+def undo_onefile(exe: Path, old: Path) -> None:
+    """Put the old Driftwatch.exe back after a swap whose new program wouldn't start."""
+    failed = exe.with_name(exe.name + ".failed")
+    if failed.exists():
+        _retry(lambda: _remove(failed), tries=8)
+    _retry(lambda: exe.rename(failed), tries=10)
+    _retry(lambda: old.rename(exe), tries=10)
+    ulog(f"update: the new {exe.name} wouldn't start; the old one is back")
 
 
 # ----------------------------------------------------------------------------------------------- the folder build
@@ -534,18 +580,22 @@ def stage_folder(rel: Release, lay: Layout, progress: Progress | None = None, ca
     if stage.exists():
         _retry(lambda: _remove(stage), tries=8)
     stage.mkdir(parents=True)
-    _need_room(stage, (size or 50 << 20) * 3)
-    zp = download(url, stage / ZIP, size, sha, progress, cancel)
-    if progress:
-        progress("Unpacking…", None)
-    _safe_extract(zp, stage / "new")
-    zp.unlink()
-    new_exe = stage / "new" / ZIP_FOLDER / EXE
-    if not new_exe.is_file() or not (new_exe.parent / INTERNAL).is_dir():
-        raise UpdateError(f"the zip has no {ZIP_FOLDER}/{EXE} with its {INTERNAL} folder; not installed.")
-    if progress:
-        progress("Checking the signature…", None)
-    check_publisher(new_exe, mine)
+    try:  # anything that fails here leaves nothing behind in %TEMP% (outside review, 1.4.1)
+        _need_room(stage, (size or 50 << 20) * 3)
+        zp = download(url, stage / ZIP, size, sha, progress, cancel)
+        if progress:
+            progress("Unpacking…", None)
+        _safe_extract(zp, stage / "new")
+        zp.unlink()
+        new_exe = stage / "new" / ZIP_FOLDER / EXE
+        if not new_exe.is_file() or not (new_exe.parent / INTERNAL).is_dir():
+            raise UpdateError(f"the zip has no {ZIP_FOLDER}/{EXE} with its {INTERNAL} folder; not installed.")
+        if progress:
+            progress("Checking the signature…", None)
+        check_download(new_exe, mine, rel.version)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
     ulog(f"update: {dw.VERSION} -> {rel.version} staged in {stage}")
     return new_exe
 
@@ -647,7 +697,8 @@ _LEFTOVER_RE = re.compile(r"^(?:Driftwatch\.exe\.\d+\.old|Driftwatch-\d{1,4}\.\d
 
 def cleanup(lay: Layout | None = None, after_update: bool = False) -> None:
     """What an update leaves behind. Always: half-finished downloads beside the program and staging folders in
-    %TEMP% (not one this copy runs from). After an update (--updated), also the previous version's <name>.old
+    %TEMP% (not one this copy runs from), and a Driftwatch.exe.failed that undo_onefile set aside. After an update
+    (--updated), also the previous version's <name>.old
     files, and only the names Driftwatch ships: never a rollback's leftovers or anything of yours. Anything still in
     use is left for next time."""
     lay = lay or layout()
@@ -660,7 +711,8 @@ def cleanup(lay: Layout | None = None, after_update: bool = False) -> None:
                 old_one = p.name.endswith(".old") and (p.name[:-4] in SHIPPED or bool(_LEFTOVER_RE.match(p.name)))
                 if lay.kind == "onefile":
                     old_one = old_one and p.name.startswith(EXE + ".")
-                if (remove_old and old_one) or (_LEFTOVER_RE.match(p.name) and p.name.endswith(".download")):
+                failed = lay.kind == "onefile" and p.name == EXE + ".failed"  # a new version that wouldn't start
+                if (remove_old and old_one) or failed or (_LEFTOVER_RE.match(p.name) and p.name.endswith(".download")):
                     try:
                         _remove(p)
                     except OSError:

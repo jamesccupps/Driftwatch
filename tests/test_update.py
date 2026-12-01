@@ -217,13 +217,17 @@ class OneFileTest(unittest.TestCase):
         self.exe = self.d / du.EXE
         self.exe.write_bytes(b"old program")
         self.lay = du.Layout("onefile", self.exe, self.d)
+        p = mock.patch.object(du, "file_version", lambda path: (9, 9, 9))  # what a_release says
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_swaps_in_a_checked_download(self):
         rel, gh = a_release({du.EXE: b"new program"})
         with mock.patch.object(du, "_open", gh), mock.patch.object(du, "signer", lambda p: ME), \
                 mock.patch.object(du, "ulog", lambda t: None):
-            out = du.install_onefile(rel, self.lay)
+            out, old = du.install_onefile(rel, self.lay)
         self.assertEqual(out, self.exe)
+        self.assertEqual(old, self.d / (du.EXE + ".old"))
         self.assertEqual(self.exe.read_bytes(), b"new program")
         self.assertEqual((self.d / (du.EXE + ".old")).read_bytes(), b"old program")
         self.assertEqual(sorted(p.name for p in self.d.iterdir()), [du.EXE, du.EXE + ".old"])
@@ -258,6 +262,29 @@ class OneFileTest(unittest.TestCase):
             du.install_onefile(rel, self.lay)
         self.assertIn("isn't signed", str(e.exception))
         self.assertEqual(gh.asked, [])
+
+    def test_an_older_signed_program_isnt_installed(self):
+        """A release whose Driftwatch.exe is an older signed one (the hashes in SHA256SUMS.txt match it): its version
+        resource gives it away."""
+        rel, gh = a_release({du.EXE: b"an older signed program"})
+        for fv in ((1, 3, 2), None):
+            with mock.patch.object(du, "_open", gh), mock.patch.object(du, "signer", lambda p: ME), \
+                    mock.patch.object(du, "file_version", lambda p: fv), self.assertRaises(du.UpdateError) as e:
+                du.install_onefile(rel, self.lay)
+            self.assertIn("not 9.9.9 as the release says", str(e.exception))
+            self.assertEqual(self.exe.read_bytes(), b"old program")
+            self.assertEqual([p.name for p in self.d.iterdir()], [du.EXE], "the download is deleted")
+
+    def test_a_new_program_that_wont_start_is_swapped_back(self):
+        rel, gh = a_release({du.EXE: b"new program"})
+        with mock.patch.object(du, "_open", gh), mock.patch.object(du, "signer", lambda p: ME), \
+                mock.patch.object(du, "ulog", lambda t: None):
+            exe, old = du.install_onefile(rel, self.lay)
+            du.undo_onefile(exe, old)
+        self.assertEqual(self.exe.read_bytes(), b"old program")
+        self.assertEqual(sorted(p.name for p in self.d.iterdir()), [du.EXE, du.EXE + ".failed"])
+        du.cleanup(self.lay)  # the failed one goes at the next start, like .old
+        self.assertEqual([p.name for p in self.d.iterdir()], [du.EXE])
 
     def test_a_tampered_download_isnt_installed(self):
         rel, gh = a_release({du.EXE: b"new program"})
@@ -298,7 +325,8 @@ class FolderTest(unittest.TestCase):
         self.lay = du.Layout("folder", self.app / du.EXE, self.app)
         self.new = {"Driftwatch/Driftwatch.exe": b"new program", "Driftwatch/_internal/python3.dll": b"new dll",
                     "Driftwatch/_internal/base_library.zip": b"lib", "Driftwatch/README.md": b"new readme"}
-        for p in (mock.patch.object(du, "signer", lambda p: ME), mock.patch.object(du, "ulog", lambda t: None)):
+        for p in (mock.patch.object(du, "signer", lambda p: ME), mock.patch.object(du, "ulog", lambda t: None),
+                  mock.patch.object(du, "file_version", lambda path: (9, 9, 9))):
             p.start()
             self.addCleanup(p.stop)
 
@@ -360,6 +388,27 @@ class FolderTest(unittest.TestCase):
         with mock.patch.object(du, "_open", gh), self.assertRaises(du.UpdateError):
             du.stage_folder(rel, self.lay)
 
+    def test_an_older_signed_build_isnt_staged(self):
+        rel, gh = a_release({du.ZIP: zip_of(self.new)})
+        with mock.patch.object(du, "_open", gh), mock.patch.object(du, "file_version", lambda p: (1, 3, 2)), \
+                self.assertRaises(du.UpdateError) as e:
+            du.stage_folder(rel, self.lay)
+        self.assertIn("not 9.9.9", str(e.exception))
+
+    def test_a_failed_stage_leaves_nothing_in_temp(self):
+        """Every way staging can fail removes what it unpacked (outside review, 1.4.1)."""
+        good = zip_of(self.new)
+        cases = [({du.ZIP: zip_of({"Driftwatch/../../evil.exe": b"x"})}, {}),  # unsafe zip
+                 ({du.ZIP: zip_of({"Driftwatch/README.md": b"x"})}, {}),       # no program
+                 ({du.ZIP: good}, {"file_version": lambda p: (1, 3, 2)}),       # wrong version
+                 ({du.ZIP: good}, {"signer": lambda p: ME if Path(p) == self.lay.exe else None})]  # unsigned
+        for files, patches in cases:
+            rel, gh = a_release(files)
+            with mock.patch.object(du, "_open", gh), mock.patch.multiple(du, **patches) if patches else \
+                    mock.patch.object(du, "ulog", lambda t: None), self.assertRaises(du.UpdateError, msg=patches):
+                du.stage_folder(rel, self.lay)
+            self.assertEqual(list(self.tmp.iterdir()), [], f"left behind: {patches or files}")
+
 
 @unittest.skipUnless(sys.platform == "win32", "Authenticode is checked by Windows")
 class SignatureTest(unittest.TestCase):
@@ -387,6 +436,19 @@ class SignatureTest(unittest.TestCase):
         plain.write_bytes(b"MZ not really a program")
         self.assertIsNone(du.signer(plain))
         self.assertIsNone(du.signer(d / "missing.exe"))
+
+    def test_file_version(self):
+        """python.exe's version resource starts with Python's own version."""
+        fv = du.file_version(sys.executable)
+        if fv is None and not os.environ.get("GITHUB_ACTIONS"):
+            self.skipTest(f"{sys.executable} has no version resource here")
+        self.assertEqual(fv[:2], sys.version_info[:2])
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        plain = d / "plain.exe"
+        plain.write_bytes(b"MZ not really a program")
+        self.assertIsNone(du.file_version(plain))
+        self.assertIsNone(du.file_version(d / "missing.exe"))
 
 
 if __name__ == "__main__":

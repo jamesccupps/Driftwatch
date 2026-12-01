@@ -40,8 +40,11 @@ thing being audited, so the rules below are stricter than usual. Read them first
 - `site/`: the project page (Pages workflow, Source = GitHub Actions). James is described only as a facilities
   director: no employer, city or state.
 - `packaging/`: the Windows build (`build_windows.py`), signing (`authenticode.ps1`, `signing_tools.ps1`), hash-pinned tool lists.
-- `tools/review_bundle.py <base tag>`: one markdown file of what changed since a release, built from git, for an
-  outside review the owner runs (an AI chat that takes uploads). Make one after detection changes, before release.
+- `tools/review_bundle.py <base>`: one markdown file of what changed since a release or commit, built from git, for
+  an outside review the owner runs (an AI chat that takes uploads). Make one after detection or updater changes,
+  before release.
+- `reviews/`: outside reviews' full text, as the owner pasted them back, unedited. REVIEW.md's "Outside reviews"
+  says what was done about each point. Never edit a review; a wrong point is answered in REVIEW.md.
 
 ## Commands
 
@@ -55,7 +58,9 @@ python driftwatch.py --repos . --all-commits --open
 
 1. Bump `VERSION` (driftwatch.py) and `version` (pyproject.toml). A test checks they agree, along with
    `release-notes/vX.Y.Z.md` and a `CHANGELOG.md` entry.
-2. Ask the owner before tagging. Tag `vX.Y.Z` and push it.
+2. The owner has every change since the last outside review reviewed (`tools/review_bundle.py <last reviewed
+   commit>`). Its answer goes in `reviews/` and each point into REVIEW.md, fixed or answered, before the release.
+   Ask the owner before tagging. Tag `vX.Y.Z` and push it.
 3. `release.yml` tests, builds `Driftwatch.exe`, runs it, and attaches the exe, the zip and `SHA256SUMS.txt`.
    A file on a release is never replaced; a bad file is fixed with a new version.
 4. Signing runs when the repository variable `SIGNING` is `on`: Azure trusts a federated credential for

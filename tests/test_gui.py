@@ -132,6 +132,27 @@ def child(scenario: str, home: str) -> dict:
             out["asked_after_click"] = len(asked)
             out["dialog"] = app.upd_win is not None
         root.destroy()
+    elif scenario == "update_wont_start":
+        # Driftwatch.exe is swapped but the new one won't start: the old one goes back before anything says so
+        said, undone = [], []
+        g.messagebox.askyesno = lambda title, msg, **k: (said.append(msg), False)[1]
+
+        def no_start(*a, **k):
+            raise OSError("blocked by antivirus")
+        g.du.spawn = no_start
+        g.du.undo_onefile = lambda exe, old: undone.append((exe.name, old.name))
+        exe = Path(home) / "Driftwatch.exe"
+        lay = g.du.Layout("onefile", exe, Path(home))
+        app.update_ready(lay, (exe, exe.with_name("Driftwatch.exe.old")))
+        out = {"undone": undone, "said": said[:]}
+
+        def stuck(exe, old):
+            raise OSError("in use")
+        g.du.undo_onefile = stuck
+        said.clear()
+        app.update_ready(lay, (exe, exe.with_name("Driftwatch.exe.old")))
+        out["said_stuck"] = said[:]
+        root.destroy()
     elif scenario == "load":
         root.update()
         out = {"repos": list(app.lst.get(0, "end")), "since": app.v_since.get(),
@@ -210,6 +231,15 @@ class GuiTest(unittest.TestCase):
         out = run_child("updates_on", self.home.name)
         self.assertEqual(out["asked"], 1)
         self.assertIn("99.0.0 is out", out["status"])
+
+    def test_an_update_that_wont_start_is_put_back(self):
+        out = run_child("update_wont_start", self.home.name)
+        self.assertEqual(out["undone"], [["Driftwatch.exe", "Driftwatch.exe.old"]])
+        self.assertIn("The old one is back", out["said"][0])
+        self.assertIn("Driftwatch is as it was", out["said"][0])
+        # if it can't be put back, it says how to do it by hand, and not that nothing changed
+        self.assertIn("Rename Driftwatch.exe.old to Driftwatch.exe", out["said_stuck"][0])
+        self.assertNotIn("as it was", out["said_stuck"][0])
 
     def test_settings_survive_a_restart(self):
         saved = run_child("save", self.home.name)

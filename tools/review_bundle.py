@@ -20,7 +20,8 @@ REPO = "https://github.com/jamesccupps/Driftwatch"
 FULL = ["CLAUDE.md", "REVIEW.md", "driftwatch.py", "driftwatch_update.py", "tests/fixtures.py",
         "tests/test_driftwatch.py", "tests/test_update.py"]
 DIFFS = [["driftwatch.py"], ["driftwatch_gui.py"], ["driftwatch_update.py"], ["tests"],
-         ["REVIEW.md", "CLAUDE.md", "SECURITY.md", "README.md", "CHANGELOG.md"], [".github", "packaging"]]
+         ["REVIEW.md", "CLAUDE.md", "SECURITY.md", "README.md", "CHANGELOG.md", "reviews"], [".github", "packaging"],
+         ["tools", "site"]]
 LANG = {".py": "python", ".md": "markdown", ".yml": "yaml", ".ps1": "powershell"}
 
 BRIEF = """\
@@ -43,6 +44,8 @@ was made by the kind of agent it audits. Read the changes as that agent's work, 
    version in place on any failure.
 3. **Anything else** in the diffs that changes what's reported, what's sent off the computer, or how a release is
    built and signed.
+4. **Earlier reviews.** If `reviews/` has a review of earlier work, REVIEW.md's "Outside reviews" says what was done
+   about each of its points. Check that each fix closes what was reported, and that it doesn't quiet anything else.
 
 For each problem, give the file and line, what goes wrong, and an example. Say which points you checked and found
 sound, too.

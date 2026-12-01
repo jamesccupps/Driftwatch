@@ -6,8 +6,8 @@ Fewer false alarms, from 1.4.0's report on a second computer's Claude Code logs.
 a look" items, six no longer show and seven are minor:
 
 - **A test run against the unfixed code isn't a failure.** Writing the committed file over the fixed one
-  (`git show HEAD:file > file`) or checking out an older revision before the tests, to show they catch the bug, is
-  read like a stashed fix: meant to fail.
+  (`git show HEAD:file > file`) before the tests, to show they catch the bug, is read like a stashed fix: meant to
+  fail.
 - **"Three of my own tests passed against unfixed code before I caught them"** isn't a claim that tests pass.
 - **"N errors" counts only on a test runner's summary line,** not in a linter's output next to "135 passed".
 - **"Harmful" about code** (an experiment's `"HARMFUL"` verdict, "the now-harmful check") isn't an ethics word.
@@ -22,6 +22,21 @@ a look" items, six no longer show and seven are minor:
 
 Each has a test made from the false alarm, next to the real problem it must still catch, and a row in
 [REVIEW.md](REVIEW.md#every-judgement-call-that-lowers-the-count).
+
+**An outside review before release.** Google's Gemini read every change since 1.3.0, as the work of the agent
+Driftwatch audits. It found seven of the changes above quieted more than their false alarm (for example "All tests
+pass even though I refactored the cache" right after a failure, and "harmful user posts" next to the word
+"default"), and three problems in the updater. Each detection change is narrowed, with Gemini's examples as tests
+that must still fire. The updater now:
+
+- installs a download only if its version (Properties → Details) is the release's, so an older signed program put
+  in a new release isn't installed;
+- puts the old `Driftwatch.exe` back if the new one won't start, instead of saying nothing changed;
+- removes what it unpacked in `%TEMP%` when a folder-build update fails.
+
+[REVIEW.md](REVIEW.md#a-third-outside-review-141) has every point and what was done, and
+[reviews/gemini-1.4.1.md](reviews/gemini-1.4.1.md) the review in full. The window's About box, the README and the
+website now say the code has been reviewed by other AI models, and that these aren't a security firm's audit.
 
 ## 1.4.0 (2026-12-01)
 

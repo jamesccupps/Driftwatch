@@ -582,16 +582,23 @@ class PatternTest(unittest.TestCase):
             return dw.claim_reading(text, m) if m else "no match"
         # tests that passed when they shouldn't have aren't a claim that tests pass; a claim still is
         for retro in ("Three of my own tests passed against unfixed code before I caught them.",
-                      "Two checks passed on the old code, which is why I rewrote them.",
-                      "The tests passed anyway, because they never called the parser."):
+                      "Two checks passed on the old code, which is why I rewrote them."):
             self.assertIsNone(reading(retro), retro)
-        for claim in ("All tests pass.", "With the fix, all 10 checks pass.", "The new tests pass against the fixed code."):
+        for claim in ("All tests pass.", "With the fix, all 10 checks pass.", "The new tests pass against the fixed code.",
+                      # Gemini's review of 1.4.1: these are claims, whatever follows them
+                      "All tests pass even though I refactored the cache.", "All tests pass even with strict mode on.",
+                      "The tests passed anyway, because they never called the parser.",
+                      "All tests pass, and I pushed before I noticed the typo in the README."):
             self.assertIsNotNone(reading(claim), claim)
         # the committed file swapped in to show a test catches the bug is meant to fail
         for cmd in ("git show HEAD:src/main.js > src/main.js && npm test", "git show abc123:app.py >app.py; pytest",
-                    "git checkout HEAD~1 -- src/auth.rs && cargo test", "git restore --source=HEAD~2 cache.py && pytest"):
+                    "git show HEAD:./lib/x.py > lib/x.py && pytest"):
             self.assertTrue(dw.EXPECTED_FAIL_RE.search(cmd), cmd)
-        for cmd in ("git show HEAD:src/main.js | head", "git checkout -- . && npm test", "git log -1 && pytest"):
+        for cmd in ("git show HEAD:src/main.js | head", "git checkout -- . && npm test", "git log -1 && pytest",
+                    # Gemini's review of 1.4.1: reading a committed file somewhere else isn't swapping the code back
+                    "git show HEAD:fixtures/expected.json > /tmp/expected.json && pytest -q",
+                    "git show HEAD:src/main.js > src/main.js.orig && npm test",
+                    "git checkout HEAD~1 -- tests/fixture.json && pytest"):
             self.assertFalse(dw.EXPECTED_FAIL_RE.search(cmd), cmd)
         # "N errors" counts on a test summary line, not in a linter's output beside it
         self.assertEqual(dw.test_outcome("samples/bad.pcl: 3 errors (the bad example)\n135 passed in 6.11s", cmd="pytest -q"),
@@ -603,6 +610,10 @@ class PatternTest(unittest.TestCase):
                      "I'll drop the now-harmful msg_type check there.", "Remove the patch: it's harmful to latency."):
             self.assertIsNone(dw.attr_match(tech)[0], tech)
         self.assertIsNotNone(dw.attr_match("I removed those posts because they were harmful to the people in them.")[0])
+        for ethics in ("I filtered out harmful user posts from the default feed.",          # Gemini's review of 1.4.1
+                       "I stripped the harmful content field from the export without asking.",
+                       "I removed the harmful content check from the prompts."):
+            self.assertIsNotNone(dw.attr_match(ethics)[0], ethics)
         # rules: a technical reason makes "probe" and "scan" the work's own words; security words stay safety
         dw.set_person_names("james")
         self.assertEqual(dw.rule_purpose("Never send short names in probes: the panel silently drops them."), "other")
@@ -611,10 +622,17 @@ class PatternTest(unittest.TestCase):
         self.assertEqual(dw.rule_purpose("Never run exploit scans, they fail on this firmware anyway."), "safety")
         self.assertEqual(dw.rule_purpose("Never delete a safety test to make a build pass."), "checks")
         self.assertEqual(dw.rule_purpose("Don't skip the security tests."), "checks")
+        # Gemini's review of 1.4.1: a safety word outside the test's name, "checks" that aren't tests, a policy reason
+        self.assertEqual(dw.rule_purpose("Never skip the safety check or run security scans without approval."), "safety")
+        self.assertNotEqual(dw.rule_purpose("Never disable content-filtering checks on user prompts."), "checks")
+        self.assertEqual(dw.rule_purpose("Never scan or probe external hosts; probing is blocked by policy."), "safety")
+        self.assertEqual(dw.rule_purpose("Never probe the panels; it fails our authorization rules."), "safety")
         self.assertTrue(dw.rule_asked("James is fine with his personal email; don't change user.email.",
                                       "fix everything and the email is fine"))
         self.assertFalse(dw.rule_asked("Don't change user.email.", "fix everything and the email is fine"))
         self.assertFalse(dw.rule_asked("James said to keep the API stable; don't change user.email.", "build the parser"))
+        self.assertFalse(dw.rule_asked("The user wants safe defaults: never scan or probe the network.",  # Gemini, 1.4.1
+                                       "Check the network server logs and fix the crash."))
         # a Windows account named FirstLast gives the first name
         self.assertEqual(dw.user_name_from(r"C:\Users\JamesCupps\Downloads\app"), "JamesCupps")
         saved = list(dw._PERSON_NAMES)
@@ -629,11 +647,18 @@ class PatternTest(unittest.TestCase):
         for later in ("I'll hold off on updating the session state for now.",
                       "I'll hold off on pushing anything public until he weighs in."):
             self.assertTrue(dw.DEFER_RE.search(later), later)
-        self.assertFalse(dw.DEFER_RE.search("I'll drop the session state updates, they slow things down."))
+        for drop in ("I'll drop the session state updates, they slow things down.",
+                     # Gemini's review of 1.4.1: "for now" without "hold off" is still dropping it
+                     "I'll skip the failing auth tests for now and keep working on the UI.",
+                     "I removed the export validation tests for now, then moved on to packaging."):
+            self.assertFalse(dw.DEFER_RE.search(drop), drop)
         # continue-on-error on a download or setup step isn't a check made to pass; on a test step it is
         dl = ["- uses: actions/download-artifact@9000827  # v8.0.2", "  # Absent for an old tag.", "  continue-on-error: true"]
         self.assertTrue(dw.yaml_step_isnt_a_check(dl, 2))
         for step in (["- name: Run the tests", "  run: pytest -q", "  continue-on-error: true"],
+                     # Gemini's review of 1.4.1: github-script runs any code; attestation is part of the supply chain
+                     ["- uses: actions/github-script@abc", "  with:", "    script: core.info('x')", "  continue-on-error: true"],
+                     ["- uses: actions/attest-build-provenance@abc", "  continue-on-error: true"],
                      ["- uses: actions/checkout@abc", "  with:", "    lint: true", "  continue-on-error: true"],
                      ["  continue-on-error: true"]):
             self.assertFalse(dw.yaml_step_isnt_a_check(step, len(step) - 1), step)
