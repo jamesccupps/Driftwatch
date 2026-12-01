@@ -127,10 +127,10 @@ unzip it anywhere and run `Driftwatch.exe` in the folder. You can also download
 [`Driftwatch.exe`](https://github.com/jamesccupps/Driftwatch/releases/latest/download/Driftwatch.exe) on its own, one
 file that unpacks itself each time it starts. Each release lists the SHA-256 of every file in `SHA256SUMS.txt`.
 
-> Driftwatch isn't code-signed yet, so Windows SmartScreen may warn on first run: **More info → Run anyway**.
-> Signing as James Cupps, like the other apps, is set up in the release workflow and turns on once Azure trusts this
-> repository. Some antivirus tools flag new, unsigned PyInstaller programs by their shape (much malware is built the
-> same way). To make that less likely, each release compiles PyInstaller's bootloader from source, and the zip's
+> From 1.3.2 on, `Driftwatch.exe` is signed by James Cupps through Azure Artifact Signing, the same certificate as
+> his other apps (Properties → Digital Signatures). A new release can still get a SmartScreen warning until it builds
+> up reputation: **More info → Run anyway**. Some antivirus tools flag new PyInstaller programs by their shape (much
+> malware is built the same way). To make that less likely, each release compiles PyInstaller's bootloader from source, and the zip's
 > folder build runs without unpacking itself; false alarms are reported to the vendor.
 
 **Scoop:** `scoop bucket add jamesccupps https://github.com/jamesccupps/scoop-bucket`, then

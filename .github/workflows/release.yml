@@ -7,7 +7,8 @@
 #   sign     – Authenticode as James Cupps through Azure Artifact Signing, the same account and profile as Slate,
 #              NoteForge and PingerPlot. Runs only when the repository variable SIGNING is "on": Azure accepts
 #              GitHub's OIDC token only from a repository it has a federated credential for (subject
-#              repo:jamesccupps/Driftwatch:environment:release), and the AZURE_* secrets name the app registration.
+#              repo:jamesccupps@148652101/Driftwatch@1476832333:environment:release), and the AZURE_* secrets name
+#              the app registration ("Slate signing"). The release environment allows only v* tags.
 #   publish  – creates the release from release-notes/<tag>.md and uploads the files. A file already on a release is
 #              never replaced: a bad file is fixed with a new version.
 #

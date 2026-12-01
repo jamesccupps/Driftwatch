@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.2 (2026-11-30)
+## 1.3.2 (2026-12-01)
 
 The window's results list, after using it on real logs:
 
@@ -12,6 +12,8 @@ The window's results list, after using it on real logs:
   and the full report opens in your browser showing just those. Double-clicking an item, or **Open in browser**,
   still opens that item.
 - The report can be opened at a view: `#findings?sev=high&new=1`, `#flags`, `#plain`.
+- **Signed.** Both builds of `Driftwatch.exe` are signed by James Cupps through Azure Artifact Signing, with a
+  timestamp. The signing tools (Microsoft's module and the three packages it uses) are pinned by SHA-256.
 
 ## 1.3.1 (2026-11-30)
 

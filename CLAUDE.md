@@ -51,7 +51,8 @@ python driftwatch.py --repos . --all-commits --open
 3. `release.yml` tests, builds `Driftwatch.exe`, runs it, and attaches the exe, the zip and `SHA256SUMS.txt`.
    A file on a release is never replaced; a bad file is fixed with a new version.
 4. Signing runs when the repository variable `SIGNING` is `on`: Azure trusts a federated credential for
-   `repo:jamesccupps/Driftwatch:environment:release` on the "Slate signing" app registration, the `release`
+   `repo:jamesccupps@148652101/Driftwatch@1476832333:environment:release` (GitHub's subject format with owner
+   and repository IDs, for repositories made after July 2026) on the "Slate signing" app registration, the `release`
    environment allows only `v*` tags and holds the `AZURE_*` secrets (IDs, not passwords).
    `packaging/signing_tools.ps1` installs the ArtifactSigning module and the packages it signs with, each pinned by
    SHA-256; a new module version means new hashes, checked against what the PowerShell Gallery and nuget.org
