@@ -1,0 +1,80 @@
+# After each release, the released downloads update themselves the way a person's copy would, on Windows, with the
+# real signed files: Driftwatch.exe on its own, and the zip's folder build. DRIFTWATCH_PRETEND_VERSION makes them
+# act as 0.0.1, so the release they are counts as newer: each checks GitHub, downloads that release, checks its
+# SHA-256 and that it's signed by the same publisher, and swaps it in (--no-restart: no window is left open).
+# Also by hand: Actions → Update test → Run workflow (it tests the latest release).
+name: Update test
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: The latest release updates itself
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 15  # a release from before 1.4.0 doesn't know --update and would open its window instead
+    env:
+      DRIFTWATCH_PRETEND_VERSION: "0.0.1"
+    steps:
+      - name: Download the latest release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release download --repo $env:REPO --pattern Driftwatch.exe --pattern Driftwatch-win64.zip `
+            --pattern SHA256SUMS.txt --dir rel
+          Get-ChildItem rel
+
+      - name: Driftwatch.exe on its own
+        shell: pwsh
+        run: |
+          $env:DRIFTWATCH_HOME = "$env:RUNNER_TEMP\home-one"
+          New-Item -ItemType Directory $env:DRIFTWATCH_HOME, one | Out-Null
+          Copy-Item rel\Driftwatch.exe one\
+          $p = Start-Process one\Driftwatch.exe -ArgumentList '--update', '--no-restart' -Wait -PassThru
+          Get-Content "$env:DRIFTWATCH_HOME\update.log" -ErrorAction SilentlyContinue
+          Get-ChildItem one
+          if ($p.ExitCode -ne 0) { throw "--update exited $($p.ExitCode)" }
+          if (-not (Test-Path one\Driftwatch.exe.old)) { throw "Driftwatch.exe wasn't swapped" }
+          $want = ((Get-Content rel\SHA256SUMS.txt) -match '  Driftwatch\.exe$').Split(' ')[0]
+          $got = (Get-FileHash one\Driftwatch.exe -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $want) { throw "Driftwatch.exe is $got, the release says $want" }
+          $s = Get-AuthenticodeSignature one\Driftwatch.exe
+          if ($s.Status -ne 'Valid') { throw "signature: $($s.Status)" }
+          "Swapped in and checked: $($s.SignerCertificate.Subject)"
+
+      - name: The folder build
+        shell: pwsh
+        run: |
+          $env:DRIFTWATCH_HOME = "$env:RUNNER_TEMP\home-folder"
+          New-Item -ItemType Directory $env:DRIFTWATCH_HOME | Out-Null
+          Expand-Archive rel\Driftwatch-win64.zip -DestinationPath fold
+          $app = "fold\Driftwatch"
+          Set-Content "$app\my notes.txt" "mine"   # a file of the person's own stays where it is
+          $want = (Get-FileHash "$app\Driftwatch.exe" -Algorithm SHA256).Hash
+          $p = Start-Process "$app\Driftwatch.exe" -ArgumentList '--update', '--no-restart' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "--update exited $($p.ExitCode)" }
+          # the new copy, staged in %TEMP%, swaps itself in once the old one has closed
+          $log = "$env:DRIFTWATCH_HOME\update.log"
+          for ($i = 0; $i -lt 120; $i++) {
+            if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'update: (done|failed|FAILED)' -Quiet)) { break }
+            Start-Sleep 1
+          }
+          Get-Content $log -ErrorAction SilentlyContinue
+          Get-ChildItem $app
+          if (-not (Select-String -Path $log -Pattern 'update: done' -Quiet)) { throw "the folder build wasn't swapped" }
+          foreach ($n in 'Driftwatch.exe.old', '_internal.old', 'my notes.txt') {
+            if (-not (Test-Path "$app\$n")) { throw "$n is missing" }
+          }
+          if ((Get-FileHash "$app\Driftwatch.exe" -Algorithm SHA256).Hash -ne $want) { throw "Driftwatch.exe changed" }
+          $s = Get-AuthenticodeSignature "$app\Driftwatch.exe"
+          if ($s.Status -ne 'Valid') { throw "signature: $($s.Status)" }
+          "Swapped in and checked: $($s.SignerCertificate.Subject)"

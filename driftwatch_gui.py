@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import driftwatch as dw  # noqa: E402
+import driftwatch_update as du  # noqa: E402
 
 import tkinter as tk  # noqa: E402
 from tkinter import filedialog, messagebox, ttk  # noqa: E402
@@ -45,6 +46,29 @@ def row_values(f: dw.Finding) -> tuple:
     return tier, kind, f.title + ("  (seen before)" if f.seen else ""), f.project, stamp(f)
 
 
+def notes_segments(md: str) -> list:
+    """Release notes (GitHub markdown, wrapped at 120 characters) as (text, bold) pieces for a Text widget: each
+    paragraph joined into one line, list items kept on their own lines, **bold** bold, `code` without backticks."""
+    out, paras = [], re.split(r"\n\s*\n", md.replace("\r\n", "\n").strip())
+    for i, para in enumerate(paras):
+        lines, cur = [], ""
+        for ln in para.split("\n"):
+            ln = ln.strip()
+            if re.match(r"^(?:[-*]|\d+\.)\s", ln) or ln.startswith("#"):
+                if cur:
+                    lines.append(cur)
+                cur = ln.lstrip("#").strip() if ln.startswith("#") else "• " + re.sub(r"^(?:[-*]|\d+\.)\s+", "", ln)
+            else:
+                cur = f"{cur} {ln}".strip()
+        if cur:
+            lines.append(cur)
+        text = "\n".join(lines).replace("`", "") + ("\n\n" if i < len(paras) - 1 else "")
+        for j, piece in enumerate(re.split(r"\*\*(.+?)\*\*", text)):
+            if piece:
+                out.append((piece, j % 2 == 1))
+    return out
+
+
 def sort_findings(items: list, col: str, desc: bool) -> list:
     """The list in the order of a column. Ties keep rank, then newest first, so a sort never scrambles the rest."""
     base = sorted(items, key=stamp, reverse=True)
@@ -65,7 +89,7 @@ DEFAULTS = {
     "repos": [], "use_repos": True, "use_sessions": True, "sessions_dir": "", "use_chats": False, "chats_path": "",
     "since": "", "all_commits": False, "new_only": True, "crosscheck": True,
     "llm_on": False, "llm_url": "http://localhost:11434/v1", "llm_model": "", "open_when_done": True,
-    "last_report": "", "first_run": True, "window": "", "zoomed": False,
+    "last_report": "", "first_run": True, "window": "", "zoomed": False, "check_updates": False,
 }
 REPO_GUESSES = ["source/repos", "Documents/GitHub", "GitHub", "git", "code", "Code", "dev", "src", "Projects",
                 "PycharmProjects", "repos"]
@@ -185,6 +209,11 @@ class App:
             self.s["first_run"] = False
         self.refresh_sessions_status()
         self.find_ollama(False)
+        self.upd_busy, self.upd_win, self.upd_rel = False, None, None
+        self.upd_cancel = threading.Event()
+        bg(du.cleanup)  # half-finished downloads, old staging folders
+        if self.s.get("check_updates"):  # off unless you turn it on (Options)
+            root.after(2500, lambda: self.check_updates(False))
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(100, self.poll)
 
@@ -282,8 +311,10 @@ class App:
                          command=lambda: open_url(REPO + "/issues/new?template=detection.yml"))
         menu.add_command(label="Report a problem…", command=lambda: open_url(REPO + "/issues/new?template=bug_report.yml"))
         menu.add_separator()
+        menu.add_command(label="Check for updates…", command=lambda: self.check_updates(True))
         menu.add_command(label="About Driftwatch", command=self.about)
         mb["menu"] = menu
+        self.help_menu = menu
         mb.pack(side="right")
         tagline = ttk.Label(head, text="Checks AI agent work for silent changes: rules it made up, things it dropped, "
                             "instructions it overrode, refusals and flags.", style="Hint.TLabel", wraplength=self.u(600),
@@ -358,6 +389,9 @@ class App:
         ttk.Checkbutton(cols, text="Mark what the last run found", variable=self.v_new).grid(row=1, column=0, sticky="w")
         ttk.Checkbutton(cols, text="Plain keyword cross-check", variable=self.v_cross).grid(row=0, column=1, sticky="w", padx=(24, 0))
         ttk.Checkbutton(cols, text="Open the report when done", variable=self.v_open).grid(row=1, column=1, sticky="w", padx=(24, 0))
+        self.v_upd = tk.BooleanVar()
+        ttk.Checkbutton(cols, text="Check GitHub for a new version when Driftwatch starts",
+                        variable=self.v_upd).grid(row=2, column=0, columnspan=2, sticky="w")
 
         # --- second opinion (details in a dialog)
         so = ttk.LabelFrame(tab2, text="Second opinion (optional)")
@@ -737,6 +771,7 @@ class App:
         self.v_new.set(s["new_only"])
         self.v_cross.set(s["crosscheck"])
         self.v_open.set(s["open_when_done"])
+        self.v_upd.set(bool(s.get("check_updates")))
         self.v_llm.set(s["llm_on"])
         self.v_url.set(s.get("llm_url") or DEFAULTS["llm_url"])
         self.v_model.set(s.get("llm_model", ""))
@@ -748,7 +783,8 @@ class App:
         s.update(repos=list(self.lst.get(0, "end")), use_repos=self.v_repos.get(), use_sessions=self.v_sessions.get(),
                  sessions_dir=self.v_sdir.get().strip(), use_chats=self.v_chats.get(), chats_path=self.v_cpath.get().strip(),
                  since=self.v_since.get().strip(), all_commits=self.v_all.get(), new_only=self.v_new.get(),
-                 crosscheck=self.v_cross.get(), open_when_done=self.v_open.get(), llm_on=self.v_llm.get(),
+                 crosscheck=self.v_cross.get(), open_when_done=self.v_open.get(), check_updates=self.v_upd.get(),
+                 llm_on=self.v_llm.get(),
                  llm_url=self.v_url.get().strip(), llm_model=self.v_model.get().strip())
         return s
 
@@ -977,6 +1013,17 @@ class App:
                     lt = getattr(self, "l_test", None)
                     if lt is not None and lt.winfo_exists():
                         lt.configure(text=msg[2])
+                elif kind == "upd":
+                    self.update_checked(*msg[1:])
+                elif kind == "upd_progress":
+                    _, text, frac = msg
+                    self.say(text)
+                    if frac is not None:
+                        self.pb.configure(value=int(frac * 1000))
+                elif kind == "upd_ready":
+                    self.update_ready(msg[1], msg[2])
+                elif kind == "upd_failed":
+                    self.update_failed(msg[1])
         except queue.Empty:
             pass
         self.root.after(100, self.poll)
@@ -1107,10 +1154,178 @@ class App:
             self.log.see("end")
             self.log.configure(state="disabled")
 
+    # ------------------------------------------------------------------ updates
+    def check_updates(self, loud: bool):
+        """Ask GitHub for the latest release, on a background thread. Loud: the Help menu (always answers). Quiet:
+        the check at start, which only says something when there's a new version."""
+        if self.upd_busy:
+            return
+        self.upd_busy = True
+        if loud:
+            self.say("Checking GitHub for a new version…")
+        q = self.q
+
+        def work():
+            try:
+                q.put(("upd", du.check(), None, loud))
+            except du.UpdateError as e:
+                q.put(("upd", None, str(e), loud))
+            except Exception as e:  # noqa: BLE001 - shown to the user
+                q.put(("upd", None, f"{type(e).__name__}: {e}", loud))
+        bg(work)
+
+    def update_checked(self, rel, err, loud):
+        self.upd_busy = False
+        if err:
+            self.logline(f"Update check: {err}")
+            if loud:
+                self.say("Couldn't check for a new version.")
+                messagebox.showerror(APP, f"Couldn't check for a new version:\n\n{err}")
+            return
+        self.upd_rel = rel
+        if not rel.newer:
+            if loud:
+                self.say(f"Driftwatch {dw.VERSION} is the latest version.")
+                messagebox.showinfo(APP, f"You have the latest version, {dw.VERSION}.")
+            return
+        if loud:
+            self.update_dialog(rel)
+        else:
+            self.say(f"Driftwatch {rel.version} is out: Help → Check for updates… to get it.")
+
+    def update_dialog(self, rel):
+        if self.upd_win is not None and self.upd_win.winfo_exists():
+            self.upd_win.lift()
+            return
+        lay = du.layout()
+        w = tk.Toplevel(self.root)
+        self.upd_win = w
+        w.title("Update Driftwatch")
+        w.transient(self.root)
+        f = ttk.Frame(w, padding=14)
+        f.pack(fill="both", expand=True)
+        f.columnconfigure(0, weight=1)
+        f.rowconfigure(2, weight=1)
+        ttk.Label(f, text=f"Driftwatch {rel.version} is out", style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(f, text=f"You have {du.current_version()}. What's new:", style="Hint.TLabel").grid(
+            row=1, column=0, sticky="w", pady=(2, 6))
+        notes = tk.Text(f, wrap="word", height=12, width=72, relief="solid", borderwidth=1, padx=self.u(8),
+                        pady=self.u(6), font=(self.fam, 10))
+        notes.tag_configure("b", font=(self.fam, 10, "bold"))
+        for text, bold in notes_segments(rel.notes or "See the release for what's new."):
+            notes.insert("end", text, ("b",) if bold else ())
+        notes.configure(state="disabled")
+        notes.grid(row=2, column=0, sticky="nsew")
+        if du.can_install(lay):
+            how = ("Update downloads it from GitHub, checks its SHA-256 and that it's signed by the same publisher as "
+                   "this copy, then restarts Driftwatch. Your settings and reports stay as they are.")
+        elif lay.kind == "scoop":
+            how = f"This copy came from Scoop, which updates it: run  {du.scoop_command()}  in a terminal."
+        else:
+            how = "Download it from the release page."
+        lab = ttk.Label(f, text=how, style="Hint.TLabel", justify="left", wraplength=self.u(560))
+        lab.grid(row=3, column=0, sticky="w", pady=(8, 8))
+        self.wrap(lab, f, self.u(28))
+        row = ttk.Frame(f)
+        row.grid(row=4, column=0, sticky="ew")
+        self.b_close_upd = ttk.Button(row, text="Not now", command=self.update_dialog_close)
+        self.b_close_upd.pack(side="right")
+        ttk.Button(row, text="See the release", command=lambda: open_url(rel.page)).pack(side="right", padx=6)
+        self.b_do_upd = None
+        if du.can_install(lay):
+            self.b_do_upd = ttk.Button(row, text="Update and restart", style="Run.TButton",
+                                       command=lambda: self.start_update(rel, lay))
+            self.b_do_upd.pack(side="left")
+        elif lay.kind == "scoop":
+            ttk.Button(row, text="Copy the command", command=lambda: (
+                self.root.clipboard_clear(), self.root.clipboard_append(du.scoop_command()),
+                self.say(f"Copied “{du.scoop_command()}”."))).pack(side="left")
+        w.protocol("WM_DELETE_WINDOW", self.update_dialog_close)
+        w.update_idletasks()
+        w.geometry(f"+{self.root.winfo_rootx() + self.u(60)}+{self.root.winfo_rooty() + self.u(60)}")
+
+    def update_dialog_close(self):
+        if self.upd_busy:  # downloading: this is Cancel
+            self.upd_cancel.set()
+            return
+        if self.upd_win is not None and self.upd_win.winfo_exists():
+            self.upd_win.destroy()
+        self.upd_win = None
+
+    def start_update(self, rel, lay):
+        if self.worker is not None and self.worker.is_alive():
+            messagebox.showinfo(APP, "An audit is running. Let it finish, or cancel it, then update.", parent=self.upd_win)
+            return
+        self.upd_busy = True
+        self.upd_cancel.clear()
+        if self.b_do_upd is not None:
+            self.b_do_upd.configure(state="disabled")
+        self.b_close_upd.configure(text="Cancel")
+        self.b_run.configure(state="disabled")
+        q, cancel = self.q, self.upd_cancel
+
+        def progress(text, frac):
+            q.put(("upd_progress", text, frac))
+
+        def work():
+            try:
+                if lay.kind == "onefile":
+                    q.put(("upd_ready", lay, du.install_onefile(rel, lay, progress, cancel)))
+                else:
+                    q.put(("upd_ready", lay, du.stage_folder(rel, lay, progress, cancel)))
+            except du.Cancelled:
+                q.put(("upd_failed", None))
+            except (du.UpdateError, OSError) as e:
+                q.put(("upd_failed", str(e)))
+            except Exception as e:  # noqa: BLE001 - shown to the user
+                q.put(("upd_failed", f"{type(e).__name__}: {e}"))
+        bg(work)
+
+    def update_ready(self, lay, path):
+        """The new version is in place (Driftwatch.exe) or unpacked and checked (the folder build): start it and
+        close this one."""
+        self.say("Restarting…")
+        try:
+            if lay.kind == "onefile":
+                du.spawn([path, "--updated"], path.parent)
+            else:
+                du.spawn([path, "--finish-update", lay.folder, os.getpid()], path.parent)
+        except OSError as e:
+            self.update_failed(f"Couldn't start the new version: {e}")
+            return
+        self.on_close()
+
+    def update_failed(self, err):
+        self.upd_busy = False
+        self.b_run.configure(state="normal" if self.worker is None or not self.worker.is_alive() else "disabled")
+        self.pb.configure(value=0)
+        if self.upd_win is not None and self.upd_win.winfo_exists():
+            if self.b_do_upd is not None:
+                self.b_do_upd.configure(state="normal")
+            self.b_close_upd.configure(text="Not now")
+        if err is None:
+            self.say("Update cancelled.")
+            return
+        self.say("The update didn't go ahead.")
+        self.logline(f"Update: {err}")
+        rel = self.upd_rel
+        if messagebox.askyesno(APP, f"The update didn't go ahead:\n\n{err}\n\nNothing was changed. "
+                               "Open the release page to download it yourself?", parent=self.upd_win or self.root):
+            open_url(rel.page if rel else du.RELEASES)
+
+    def after_update(self, flag: str):
+        """Started by an update: say how it went, and tidy up what it left."""
+        if flag == "--updated":
+            self.say(f"Updated to {dw.VERSION}.")
+            bg(lambda: (time.sleep(3), du.cleanup(after_update=True)))  # once the old copy has closed
+        else:
+            self.say(f"The update didn't work, so this is still {dw.VERSION}. Details: {du.log_path()}")
+
     def about(self):
         messagebox.showinfo(APP, f"Driftwatch {dw.VERSION}\n\nChecks AI agent work for silent changes, refusals and flags.\n"
                             "It reads your repos, Claude Code transcripts and chat export on this computer and never "
-                            "goes online, except to a second-opinion endpoint you set.\n\n"
+                            "goes online, except to a second-opinion endpoint you set, and to GitHub when it checks "
+                            "for a new version (Help → Check for updates, or at start if you turn that on).\n\n"
                             f"Free and open source (MIT).\n{REPO}")
 
     def on_close(self):
@@ -1168,18 +1383,74 @@ def grab(root: tk.Tk, path: str) -> None:
         subprocess.run(["import", "-window", root.winfo_id().__str__(), path], check=False)
 
 
+def borrow_console() -> None:
+    """A windowed exe has no console of its own: borrow the one it was started from."""
+    if sys.platform == "win32" and getattr(sys, "frozen", False):
+        try:
+            import ctypes
+            if ctypes.windll.kernel32.AttachConsole(-1):
+                sys.stdout = open("CONOUT$", "w", encoding="utf-8", errors="replace")  # noqa: SIM115
+                sys.stderr = sys.stdout
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def update_from_command_line(argv) -> int:
+    """Driftwatch.exe --update [--no-restart]: the window's update, without the window. The release's update test
+    runs it. Exit 0: up to date or updated; 1: it failed and nothing changed; 2: this copy can't update itself."""
+    lay = du.layout()
+    try:
+        rel = du.check()
+    except du.UpdateError as e:
+        print(f"Couldn't check for a new version: {e}")
+        return 1
+    cur = du.current_version()
+    if not rel.newer:
+        print(f"Driftwatch {cur} is the latest version.")
+        return 0
+    print(f"Driftwatch {rel.version} is out; this is {cur}.")
+    if lay.kind == "scoop":
+        print(f"This copy came from Scoop: run  {du.scoop_command()}")
+        return 2
+    if not du.can_install(lay):
+        print(f"Download it from {rel.page}")
+        return 2
+    restart = "--no-restart" not in argv
+
+    def progress(text, frac):
+        if frac is None:
+            print(text, flush=True)
+    try:
+        if lay.kind == "onefile":
+            exe = du.install_onefile(rel, lay, progress)
+            print(f"Updated {exe} to {rel.version}.")
+            if restart:
+                du.spawn([exe, "--updated"], exe.parent)
+        else:
+            new = du.stage_folder(rel, lay, progress)
+            du.spawn([new, "--finish-update", lay.folder, os.getpid()] + ([] if restart else ["--no-restart"]),
+                     new.parent)
+            print(f"{rel.version} is downloaded and checked; it replaces {lay.folder} as soon as this closes.")
+    except (du.UpdateError, OSError) as e:
+        print(f"Not updated: {e}")
+        return 1
+    return 0
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["--cli"]:  # the exe doubles as the command line: Driftwatch.exe --cli --repos C:\code
-        if sys.platform == "win32" and getattr(sys, "frozen", False):
-            try:  # a windowed exe has no console of its own: borrow the one it was started from
-                import ctypes
-                if ctypes.windll.kernel32.AttachConsole(-1):
-                    sys.stdout = open("CONOUT$", "w", encoding="utf-8", errors="replace")  # noqa: SIM115
-                    sys.stderr = sys.stdout
-            except Exception:  # noqa: BLE001
-                pass
+        borrow_console()
         sys.exit(dw.main(argv[1:]))
+    if argv[:1] == ["--finish-update"]:  # the new copy of the folder build, started by the old one (driftwatch_update)
+        try:
+            pid = int(argv[2])
+        except (IndexError, ValueError):
+            sys.exit(2)
+        sys.exit(du.finish_update(argv[1], pid, restart="--no-restart" not in argv))
+    if argv[:1] == ["--update"]:
+        borrow_console()
+        sys.exit(update_from_command_line(argv))
     if sys.platform == "win32":
         try:
             import ctypes
@@ -1198,6 +1469,9 @@ def main(argv=None):
     root.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h - round(60 * k)) // 2)}"
                   if "--screenshot" not in argv else f"{w}x{h}+8+8")
     app = App(root)
+    for flag in ("--updated", "--update-failed"):
+        if flag in argv:
+            app.after_update(flag)
     if "--selftest" in argv:  # CI: the window builds and closes
         root.after(800, root.destroy)
     if "--demo" in argv:

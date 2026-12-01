@@ -21,10 +21,12 @@ yourself.
 - **Nobody's name is built in.** Rules and commits that say "Alex said…" or "unless Alex asks" count as yours when
   Alex is the name on this computer: your account, your home folder, git's `user.name`. Until 1.3.1 four patterns
   had the author's name in them.
-- **It goes nowhere.** Without a second opinion it opens no connection off your computer. Search for `urllib`: it's
-  used by the second opinion, and by the window, which asks Ollama on this computer for its models when it opens.
-  A second-opinion endpoint elsewhere is only asked when you press *Find Ollama models* or run a second opinion
-  (until 1.3.1 the window asked a saved endpoint when it opened, wherever it was).
+- **It goes nowhere unless you ask.** Without a second opinion it opens no connection off your computer, apart from
+  the update check you start. Search for `urllib`: it's used by the second opinion, by the window, which asks Ollama
+  on this computer for its models when it opens, and by `driftwatch_update.py`, which asks GitHub for the latest
+  release only when you choose Help → Check for updates, or at start if you turn that on in Options (it's off).
+  It sends nothing but those requests. A second-opinion endpoint elsewhere is only asked when you press *Find Ollama
+  models* or run a second opinion (until 1.3.1 the window asked a saved endpoint when it opened, wherever it was).
 
 ## An outside review
 

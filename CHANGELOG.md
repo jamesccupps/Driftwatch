@@ -1,6 +1,23 @@
 # Changelog
 
-## 1.3.3 (2026-12-01)
+## 1.4.0 (2026-12-01)
+
+**Updates from inside Driftwatch.** Help → **Check for updates…** asks GitHub for the latest release and shows
+what's new; **Update and restart** downloads it, checks it and restarts on the new version.
+
+- It installs a download only if its SHA-256 matches the release's `SHA256SUMS.txt` and Windows says it's validly
+  signed by the same publisher as the copy you're running. A copy that isn't signed (one you built) never installs
+  anything; it shows the release page.
+- `Driftwatch.exe` on its own is swapped by renaming: the old one becomes `Driftwatch.exe.old`, deleted on the next
+  start. The zip's folder build is unpacked and checked in `%TEMP%`, and the new copy swaps itself in once the old
+  one has closed, putting the old files back if anything goes wrong. Your settings and reports, in
+  `%APPDATA%\Driftwatch`, aren't touched, and nor is anything of yours in the program's folder.
+- Installed with Scoop, it says to run `scoop update driftwatch`, with a button to copy it: Scoop keeps its own copy.
+- It goes online only when you ask. Checking at each start is an option on the Options tab, off unless you turn it
+  on. When GitHub's API turns it away (60 requests an hour from one address), it reads the version from the
+  release page instead.
+- `Driftwatch.exe --update` does the same without the window. After each release, a workflow has the released
+  downloads update themselves on Windows with the real signed files.
 
 The window on a scaled display (125%, 150%), after using 1.3.2 on one:
 

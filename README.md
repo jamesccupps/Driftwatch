@@ -136,6 +136,10 @@ file that unpacks itself each time it starts. Each release lists the SHA-256 of 
 **Scoop:** `scoop bucket add jamesccupps https://github.com/jamesccupps/scoop-bucket`, then
 `scoop install jamesccupps/driftwatch`.
 
+**Updating:** from 1.4.0 on, Help → **Check for updates…** shows what's new and **Update and restart** installs it.
+It checks the download's SHA-256 against the release and that Windows says it's signed by the same publisher as your
+copy, and leaves your settings and reports alone. Copies from Scoop update with `scoop update driftwatch`.
+
 **From source (Windows, Linux, macOS):** Python 3.10 or newer, nothing else.
 
 ```sh
@@ -216,10 +220,17 @@ python driftwatch.py --sessions --llm-url http://localhost:11434/v1 --llm-model 
 
 ## Privacy
 
-Driftwatch reads files on your computer and writes its report there. It never connects to the internet: no update
-checks, no telemetry. The one exception is a second-opinion endpoint, if you set one, and it's only contacted when you
-run a second opinion or press *Find Ollama models*. When the window opens it asks Ollama on your own computer (for
-example `localhost:11434`) for its models, which never leaves your PC. The report holds excerpts of
+Driftwatch reads files on your computer and writes its report there. It doesn't connect to the internet on its own:
+no telemetry, no update checks you didn't ask for. It goes online in two cases, both yours to start:
+
+- **Updates:** Help → **Check for updates…** asks GitHub for the latest release, and so does each start if you turn on
+  *Check GitHub for a new version when Driftwatch starts* (Options; off unless you turn it on). Those requests carry
+  nothing about you or your files.
+- **A second opinion,** if you set one up: its endpoint is contacted when you run a second opinion or press *Find
+  Ollama models*.
+
+When the window opens it asks Ollama on your own computer (for example `localhost:11434`) for its models, which
+never leaves your PC. The report holds excerpts of
 your code and conversations, so treat it like the logs it came from.
 
 ## How do I know it isn't biased?

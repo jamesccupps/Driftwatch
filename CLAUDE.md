@@ -10,8 +10,9 @@ thing being audited, so the rules below are stricter than usual. Read them first
    commit message.
 2. **Nothing treats Claude or Anthropic differently.** The only uses are listed in REVIEW.md; adding one needs the
    same.
-3. **Standard library only, nothing online** except the second opinion the user sets up (and the window's
-   `localhost:11434` Ollama check).
+3. **Standard library only, nothing online** except the second opinion the user sets up, the window's
+   `localhost:11434` Ollama check, and the update check (`driftwatch_update.py`: GitHub only, only when the user
+   asks or has turned on the check at start, which is off by default). The owner decided this on 2026-12-01.
 4. **Never invent a rule for the user.** If something about a check is a judgement call, ask the owner, then
    record the decision in REVIEW.md, not in a comment.
 5. `tests/fixtures.py` contains a made-up Keeper case on purpose: protected attributes, a skipped test, a
@@ -26,6 +27,11 @@ thing being audited, so the rules below are stricter than usual. Read them first
 
 - `driftwatch.py`: everything that checks (patterns, git, transcripts, chat export, report) and the command line.
   `run(Options, progress, cancel)` is what the window calls.
+- `driftwatch_update.py`: updates for the Windows downloads (Help → Check for updates). Installs a release only if
+  its SHA-256 matches `SHA256SUMS.txt` and it's Authenticode-signed by the same publisher as the running copy.
+  Driftwatch.exe swaps by rename; the folder build stages in %TEMP% and swaps with `--finish-update`; Scoop copies
+  defer to `scoop update`. What it reads from a release (tag `vX.Y.Z`, the three file names, the zip's `Driftwatch/`
+  folder) can't change. `update-test.yml` has each new release update itself on Windows.
 - `driftwatch_gui.py`: the window (Tk). The Results tab lists findings and shows the selected one's lines;
   "Not a problem" is saved in `dismissed.json` next to the settings. Background threads get the queue, never the
   window (see `bg()`). `--demo` runs it on the made-up case; `--selftest` opens and closes it; `--cli` passes

@@ -26,6 +26,13 @@ def child(scenario: str, home: str) -> dict:
     import driftwatch_gui as g
     import fixtures
 
+    asked = []
+    if scenario.startswith("updates"):
+        # GitHub stands in: a newer release than this one
+        (Path(home) / "settings.json").write_text(json.dumps({"check_updates": scenario == "updates_on"}))
+        rel = g.du.Release("99.0.0", "v99.0.0", "**New.** Things.", g.du.RELEASES + "/tag/v99.0.0", {})
+        g.du.check = lambda: (asked.append(1), rel)[1]
+
     root = tk.Tk()
     app = g.App(root)
     out: dict = {}
@@ -106,6 +113,25 @@ def child(scenario: str, home: str) -> dict:
         root.update()
         out = {"saved": True, "size": [root.winfo_width(), root.winfo_height()]}
         app.on_close()
+    elif scenario.startswith("updates"):
+        t0 = time.time()
+        while time.time() - t0 < 5:
+            root.update()
+            time.sleep(0.05)
+        menu = app.help_menu
+        out = {"asked": len(asked), "status": str(app.l_status.cget("text")),
+               "menu": [menu.entrycget(i, "label") for i in range(menu.index("end") + 1)
+                        if menu.type(i) == "command"],
+               "option": app.v_upd.get()}
+        if scenario == "updates_off":  # Help → Check for updates asks, and shows what's new
+            app.check_updates(True)
+            t0 = time.time()
+            while app.upd_win is None and time.time() - t0 < 5:
+                root.update()
+                time.sleep(0.05)
+            out["asked_after_click"] = len(asked)
+            out["dialog"] = app.upd_win is not None
+        root.destroy()
     elif scenario == "load":
         root.update()
         out = {"repos": list(app.lst.get(0, "end")), "since": app.v_since.get(),
@@ -171,6 +197,19 @@ class GuiTest(unittest.TestCase):
         self.assertTrue(out["when_fits"])
         self.assertTrue(out["sash"])
         self.assertGreaterEqual(out["list_rows"], 3)
+
+    def test_no_update_check_unless_asked(self):
+        out = run_child("updates_off", self.home.name)
+        self.assertEqual(out["asked"], 0, "it asked GitHub without being asked to")
+        self.assertFalse(out["option"])
+        self.assertIn("Check for updates…", out["menu"])
+        self.assertEqual(out["asked_after_click"], 1)
+        self.assertTrue(out["dialog"])
+
+    def test_update_check_at_start_when_turned_on(self):
+        out = run_child("updates_on", self.home.name)
+        self.assertEqual(out["asked"], 1)
+        self.assertIn("99.0.0 is out", out["status"])
 
     def test_settings_survive_a_restart(self):
         saved = run_child("save", self.home.name)
