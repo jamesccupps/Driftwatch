@@ -7,6 +7,8 @@
 #   pwsh packaging/authenticode.ps1 <file>
 param([Parameter(Mandatory)][string]$File)
 $ErrorActionPreference = 'Stop'
+# Invoke-ArtifactSigning takes only full paths (it throws "not rooted" on dist/Driftwatch.exe).
+$File = (Resolve-Path -LiteralPath $File).ProviderPath
 
 Import-Module ArtifactSigning -RequiredVersion 0.1.8
 Invoke-ArtifactSigning -Endpoint 'https://eus.codesigning.azure.net/' `

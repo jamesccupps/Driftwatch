@@ -128,11 +128,13 @@ jobs:
         shell: pwsh
         run: pwsh packaging/signing_tools.ps1
 
+      # Run in this shell, not as child pwsh processes: a throw in the first stops the step instead of being
+      # hidden by the second one's exit code.
       - name: Sign Driftwatch.exe
         shell: pwsh
         run: |
-          pwsh packaging/authenticode.ps1 dist/Driftwatch.exe
-          pwsh packaging/authenticode.ps1 dist/folder/Driftwatch/Driftwatch.exe
+          ./packaging/authenticode.ps1 dist/Driftwatch.exe
+          ./packaging/authenticode.ps1 dist/folder/Driftwatch/Driftwatch.exe
 
       # Signing reported success isn't proof: check each exe carries a valid, timestamped signature before it ships.
       - name: Check the signatures
