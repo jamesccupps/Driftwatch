@@ -45,6 +45,12 @@ jobs:
       - name: Zip and checksums
         run: python -I packaging/build_windows.py --package
 
+      # The release's sign job installs these before signing. Nothing is signed here (that needs the release
+      # environment), but a wrong hash or a module that would download its own copy fails here first.
+      - name: Install the signing tools (pinned by hash)
+        shell: pwsh
+        run: pwsh packaging/signing_tools.ps1
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: driftwatch-windows-build

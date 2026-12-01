@@ -1,7 +1,8 @@
 # Authenticode-sign one file as James Cupps, through Azure Artifact Signing (the account and certificate profile
 # Slate, NoteForge and PingerPlot sign with), with an RFC 3161 timestamp so the signature stays valid after the
 # short-lived certificate expires. The release workflow's sign job runs it for Driftwatch.exe, after azure/login has
-# signed in with GitHub's OIDC token: no password or key anywhere.
+# signed in with GitHub's OIDC token: no password or key anywhere. packaging/signing_tools.ps1 installs the module
+# and the tools it signs with first, each pinned by SHA-256.
 #
 #   pwsh packaging/authenticode.ps1 <file>
 param([Parameter(Mandatory)][string]$File)

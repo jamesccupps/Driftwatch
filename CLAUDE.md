@@ -33,7 +33,7 @@ thing being audited, so the rules below are stricter than usual. Read them first
 - `Driftwatch.cmd`, `Driftwatch.pyw`, `driftwatch.sh`: launchers from source.
 - `site/`: the project page (Pages workflow, Source = GitHub Actions). James is described only as a facilities
   director: no employer, city or state.
-- `packaging/`: the Windows build (`build_windows.py`), signing (`authenticode.ps1`), hash-pinned tool lists.
+- `packaging/`: the Windows build (`build_windows.py`), signing (`authenticode.ps1`, `signing_tools.ps1`), hash-pinned tool lists.
 
 ## Commands
 
@@ -50,11 +50,14 @@ python driftwatch.py --repos . --all-commits --open
 2. Ask the owner before tagging. Tag `vX.Y.Z` and push it.
 3. `release.yml` tests, builds `Driftwatch.exe`, runs it, and attaches the exe, the zip and `SHA256SUMS.txt`.
    A file on a release is never replaced; a bad file is fixed with a new version.
-4. Signing runs when the repository variable `SIGNING` is `on`: Azure needs a federated credential for
-   `repo:jamesccupps/Driftwatch:environment:release`, plus the `AZURE_*` secrets. Before turning it on, pin the
-   ArtifactSigning PowerShell module by hash (it's pinned by version only), and wait for Microsoft to clear the
-   unsigned exe: the owner doesn't want a flagged file tied to his signature. PyPI runs when `PYPI` is `on`
-   (Trusted Publishing, environment `pypi`).
+4. Signing runs when the repository variable `SIGNING` is `on`: Azure trusts a federated credential for
+   `repo:jamesccupps/Driftwatch:environment:release` on the "Slate signing" app registration, the `release`
+   environment allows only `v*` tags and holds the `AZURE_*` secrets (IDs, not passwords).
+   `packaging/signing_tools.ps1` installs the ArtifactSigning module and the packages it signs with, each pinned by
+   SHA-256; a new module version means new hashes, checked against what the PowerShell Gallery and nuget.org
+   publish. The owner doesn't want a file antivirus flags tied to his signature: check the unsigned build on
+   VirusTotal before a release that changes the build. PyPI runs when `PYPI` is `on` (Trusted Publishing,
+   environment `pypi`).
 5. Update the Scoop manifest in jamesccupps/scoop-bucket (`bucket/driftwatch.json`: version, url, hash).
 
 Commit as `James Cupps <148652101+jamesccupps@users.noreply.github.com>`.

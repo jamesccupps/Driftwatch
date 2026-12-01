@@ -121,10 +121,11 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # Pinned by version, not yet by hash: pin it by hash before SIGNING is turned on (CLAUDE.md, Releases).
-      - name: Install the ArtifactSigning module
+      # The module and the three packages it signs with, each checked against a SHA-256 in the script, which then
+      # confirms the module will find all three and download nothing itself.
+      - name: Install the signing tools (pinned by hash)
         shell: pwsh
-        run: Install-Module -Name ArtifactSigning -RequiredVersion 0.1.8 -Repository PSGallery -Scope CurrentUser -Force
+        run: pwsh packaging/signing_tools.ps1
 
       - name: Sign Driftwatch.exe
         shell: pwsh
