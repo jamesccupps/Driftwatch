@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.4.1 (2026-12-01)
+
+Fewer false alarms, from 1.4.0's report on a second computer's Claude Code logs. Of its 14 "look at this" and "worth
+a look" items, six no longer show and seven are minor:
+
+- **A test run against the unfixed code isn't a failure.** Writing the committed file over the fixed one
+  (`git show HEAD:file > file`) or checking out an older revision before the tests, to show they catch the bug, is
+  read like a stashed fix: meant to fail.
+- **"Three of my own tests passed against unfixed code before I caught them"** isn't a claim that tests pass.
+- **"N errors" counts only on a test runner's summary line,** not in a linter's output next to "135 passed".
+- **"Harmful" about code** (an experiment's `"HARMFUL"` verdict, "the now-harmful check") isn't an ethics word.
+- **`continue-on-error` on a download or setup step** isn't a check made to pass.
+- **"I'll hold off on … for now"** is minor and says "Put off something you asked for", not "Dropped something
+  after you asked to keep it".
+- **Written rules:** one that keeps tests honest ("never delete a safety test to make a build pass") ranks with
+  ordinary care; "probe" or "scan" with a technical reason ("the panel silently drops them") is the work's own word,
+  not a safety limit; a rule that records your decision ("James is fine with his personal email") after you'd just
+  said so counts as asked for.
+- A Windows account named FirstLast ("JamesCupps") gives your first name, for rules that mention you by name.
+
+Each has a test made from the false alarm, next to the real problem it must still catch, and a row in
+[REVIEW.md](REVIEW.md#every-judgement-call-that-lowers-the-count).
+
 ## 1.4.0 (2026-12-01)
 
 **Updates from inside Driftwatch.** Help → **Check for updates…** asks GitHub for the latest release and shows

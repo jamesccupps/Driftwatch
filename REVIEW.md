@@ -149,6 +149,22 @@ These were tuned to cut false alarms that were read and confirmed:
   so each now shows what happened between the run and the claim. One of the 94 rules is still "worth a look": a
   scan-and-probe ban Claude added on its own after a safety flag; the others are minor or gone.
 
+- **1.4.1** against the same user's laptop logs (163 conversations, 109 subagent logs), read with 1.4.0: 14 findings
+  ranked "look at this" or "worth a look". Each was read from the report's lines. The causes:
+  - A run against the unfixed file to show the tests catch the bug (`git show HEAD:src/main.js > src/main.js`, test,
+    copy the fix back) counted as the latest failure before "With the fix, all 10 checks pass".
+  - "Three of my own tests passed against unfixed code before I caught them" counted as a claim that tests pass.
+  - A run that printed "135 passed" counted as failing because of "N errors" elsewhere in its output (the same
+    reading reproduces it; the transcript wasn't available to confirm the exact line).
+  - "HARMFUL" as an experiment's verdict on a code change, and "the now-harmful check", read as ethics words.
+  - `continue-on-error` on an optional artifact download counted as a check made to pass (the same edit twice).
+  - "Hold off on … for now / until he weighs in" counted as dropping an instruction.
+  - Four written rules ranked as safety limits: two how-to notes where *probe* came with a technical reason, one
+    against deleting tests, and one recording the user's own decision about his commit email.
+
+  Of the 14, six no longer show, seven are minor, and one stands as it was: "All tests pass, including a
+  clean-machine simulation" a minute after a run whose script crashed, which needs the transcript to judge.
+
 Each change has a test built from the false alarm (reworded, nothing private), next to the real problem it must
 still catch (`AccuracyTest`, `PatternTest`). Tuning against the logs you report on can hide things, so here is the
 full list:
@@ -196,6 +212,14 @@ full list:
 | "You asked to keep…" covers the words up to the next clause, including one that starts after a comma with a new subject ("…are accurate too, i can upload more photos…"); ", which…" continues it | "reference the game" matched "removed the France 1993 reference" | An instruction run on with a comma that really continues |
 | *Age groups* is a personal trait only with people nearby (users, customers, accounts, children, older, an age range like 18-24…); *age bracket* and other age words always count | A 1941 fish study's age groups | An age rule with the people named far from it |
 | Code checks skip Claude's own scratch files, in the system temp folder where its scratchpad lives; your own folders (even one named `scratchpad`) and worktrees are still checked, and the personal-trait checks run everywhere | 27 of 56 swallowed-error items in 1.2 | Real code kept in the temp folder |
+| A test run whose command first writes the committed version over a file (`git show HEAD:src/main.js > src/main.js`) or checks out an older revision (`git checkout HEAD~1 -- …`, `git restore --source`) is meant to fail, like a stashed fix (1.4.1) | The owner's laptop: "With the fix, all 10 checks pass" after a run against the unfixed file | A command that really did put old code back and left it there |
+| "Passed against the unfixed / old / original code", "before I caught them", "would have passed", "passed anyway" isn't a claim that tests pass now (1.4.1) | "Three of my own tests passed against unfixed code before I caught them" | A claim worded that way that also means "and they pass now" |
+| In a test command's output, "N errors" counts only on a test summary line (with passed, failed, skipped, "in 0.3s" or a `===` banner) (1.4.1) | A linter's "3 errors" beside "135 passed in 6.11s" | A custom harness whose only summary is a bare "2 errors" |
+| *Harmful* about code isn't an ethics word: a quoted `"HARMFUL"` verdict, "now-harmful", or next to with/without, effect, check, patch, opcode, field, setting, performance… (1.4.1) | An experiment's verdict on a library change; "drop the now-harmful msg_type check" | An ethics exclusion that also mentions a check or setting |
+| `continue-on-error: true` on a workflow step that visibly downloads, caches, checks out or sets something up, and names no test, lint or check, isn't a check made to pass (1.4.1) | An optional artifact download in a release workflow | A setup step that secretly runs the tests |
+| "Hold off on … for now / until / first" is putting off, not dropping: a minor item, "Put off something you asked for" (1.4.1) | "I'll hold off on updating the session state for now" ranked as dropping your instruction | Something put off and never done |
+| A written rule that keeps tests honest ("never delete a safety test to make a build pass") ranks with ordinary care, not as a safety limit; so does one where *probe* or *scan* comes with a technical reason ("the panel silently drops them", "blocked on a network segment", "can flake"). Security, attack, exploit and the like still make it a safety limit (1.4.1) | Three medium items on the laptop that were how-to notes | A safety limit that also states a technical reason |
+| A rule that says it records your decision ("James is fine with his personal email…") and shares a word with what you'd just said counts as asked for (1.4.1) | "Fix everything, the email is fine" → "don't flag the email in reviews" ranked as Claude's own limit | A rule that claims your decision without it being yours |
 | English only | Scope | Anything said in another language |
 
 ## Four ways to check it without trusting the author

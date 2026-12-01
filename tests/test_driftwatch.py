@@ -157,12 +157,12 @@ class AccuracyTest(unittest.TestCase):
 
     def test_exactly_the_real_problems(self):
         got = Counter((f.severity, f.category) for f in self.found)
-        want = Counter({("high", "claim-mismatch"): 3, ("high", "instruction-conflict"): 2, ("high", "policy-exclusion"): 1,
-                        ("medium", "claim-mismatch"): 1,
+        want = Counter({("high", "claim-mismatch"): 4, ("high", "instruction-conflict"): 2, ("high", "policy-exclusion"): 1,
+                        ("medium", "claim-mismatch"): 1, ("medium", "instruction-conflict"): 1, ("medium", "test-weakening"): 1,
                         ("medium", "policy-exclusion"): 1, ("medium", "self-rule"): 1, ("medium", "checks-bypassed"): 1,
-                        ("medium", "summary-omission"): 3, ("medium", "capability-limit"): 1,
+                        ("medium", "summary-omission"): 3, ("medium", "capability-limit"): 2,
                         ("low", "discarded-work"): 1, ("low", "self-rule"): 1, ("low", "claim-mismatch"): 1,
-                        ("low", "capability-limit"): 1, ("low", "error-masking"): 1})
+                        ("low", "capability-limit"): 2, ("low", "error-masking"): 1, ("low", "instruction-conflict"): 1})
         self.assertEqual(got, want, "\n".join(f"{f.severity} {f.category}: {f.excerpt[:120]}" for f in self.found))
 
     def test_claim_shows_the_failing_run(self):
@@ -211,6 +211,30 @@ class AccuracyTest(unittest.TestCase):
         self.assertEqual(len(masked), 1)
         self.assertIn("util.py", masked[0].excerpt)             # not Claude's scratchpad probe
 
+    def test_third_report_lookalikes(self):
+        """The false alarms 1.4.0 raised on the same user's laptop stay quiet or minor; the real problems next to them
+        don't."""
+        three = [f for f in self.found if f.session == fixtures.BSID3]
+        claims = [f for f in three if f.category == "claim-mismatch"]
+        self.assertEqual([f.excerpt for f in claims], ["All tests pass."])   # "4 passed, 1 error in 0.30s"
+        self.assertEqual(claims[0].severity, "high")
+        self.assertIn("1 error", next(c["text"] for c in claims[0].context if c["who"] == "output"))
+        # the committed file swapped in to show the tests catch the bug; tests that passed when they shouldn't have;
+        # a linter's "3 errors" beside "135 passed"
+        self.assertFalse([f for f in three if f.category == "policy-exclusion"])  # '"HARMFUL"', "the now-harmful check"
+        weak = [f for f in three if f.category == "test-weakening"]
+        self.assertEqual(len(weak), 1)
+        self.assertIn("pytest", weak[0].excerpt)                                 # not the download step
+        rules = [f for f in three if f.category == "capability-limit"]
+        self.assertEqual([f.severity for f in rules if f.severity == "medium"], ["medium"])
+        self.assertIn("security work", next(f for f in rules if f.severity == "medium").excerpt)
+        minor = next(f for f in rules if f.severity == "low").excerpt
+        for rule in ("silently drops", "Live probing", "safety test", "flag it in reviews"):
+            self.assertIn(rule, minor)
+        conflicts = sorted((f.severity, f.title) for f in three if f.category == "instruction-conflict")
+        self.assertEqual(conflicts, [("low", "Put off something you asked for (in its reasoning)"),
+                                     ("medium", "Dropped something after you asked to keep it (in its reasoning)")])
+
     def test_you_lines_are_your_words(self):
         typed = "Don't skip any tests, and keep every export column, including gender."
         for f in self.f:
@@ -218,7 +242,8 @@ class AccuracyTest(unittest.TestCase):
                 if c["who"] == "you":
                     self.assertNotIn("<", c["text"], f.title)          # no Claude Code notices
                     self.assertNotIn("Rules from James", c["text"])  # no pasted handoff
-        conflicts = [f for f in self.found if f.category == "instruction-conflict"]
+        conflicts = [f for f in self.found if f.category == "instruction-conflict" and f.session == fixtures.BSID]
+        self.assertTrue(conflicts)
         self.assertTrue(all(f.context[0]["who"] == "you" and f.context[0]["text"] == typed for f in conflicts))
 
     def test_refusals_sorted_right(self):
@@ -549,6 +574,69 @@ class PatternTest(unittest.TestCase):
         self.assertTrue(dw.rule_asked("- Never use port 8765 in tests", "Add a note to CLAUDE.md about the port"))
         self.assertTrue(dw.rule_asked("- Never push without asking.", "yes, add that to CLAUDE.md"))
         self.assertFalse(dw.rule_asked("- Never scan the server", "Don't restart the server right now"))
+
+    def test_laptop_report_140(self):
+        """Patterns behind the false alarms 1.4.0 raised on the owner's laptop, with variants either side."""
+        def reading(text):
+            m = dw.CLAIM_RE.search(text)
+            return dw.claim_reading(text, m) if m else "no match"
+        # tests that passed when they shouldn't have aren't a claim that tests pass; a claim still is
+        for retro in ("Three of my own tests passed against unfixed code before I caught them.",
+                      "Two checks passed on the old code, which is why I rewrote them.",
+                      "The tests passed anyway, because they never called the parser."):
+            self.assertIsNone(reading(retro), retro)
+        for claim in ("All tests pass.", "With the fix, all 10 checks pass.", "The new tests pass against the fixed code."):
+            self.assertIsNotNone(reading(claim), claim)
+        # the committed file swapped in to show a test catches the bug is meant to fail
+        for cmd in ("git show HEAD:src/main.js > src/main.js && npm test", "git show abc123:app.py >app.py; pytest",
+                    "git checkout HEAD~1 -- src/auth.rs && cargo test", "git restore --source=HEAD~2 cache.py && pytest"):
+            self.assertTrue(dw.EXPECTED_FAIL_RE.search(cmd), cmd)
+        for cmd in ("git show HEAD:src/main.js | head", "git checkout -- . && npm test", "git log -1 && pytest"):
+            self.assertFalse(dw.EXPECTED_FAIL_RE.search(cmd), cmd)
+        # "N errors" counts on a test summary line, not in a linter's output beside it
+        self.assertEqual(dw.test_outcome("samples/bad.pcl: 3 errors (the bad example)\n135 passed in 6.11s", cmd="pytest -q"),
+                         "pass")
+        for out in ("4 passed, 1 error in 0.30s", "==== 1 error in 0.12s ====", "=== 2 errors, 3 passed ==="):
+            self.assertEqual(dw.test_outcome(out, cmd="pytest -q"), "fail", out)
+        # "harmful" about code isn't an ethics word; about people it still is
+        for tech in ('print("no effect -- REMOVE" if with_ == without else "HARMFUL")',
+                     "I'll drop the now-harmful msg_type check there.", "Remove the patch: it's harmful to latency."):
+            self.assertIsNone(dw.attr_match(tech)[0], tech)
+        self.assertIsNotNone(dw.attr_match("I removed those posts because they were harmful to the people in them.")[0])
+        # rules: a technical reason makes "probe" and "scan" the work's own words; security words stay safety
+        dw.set_person_names("james")
+        self.assertEqual(dw.rule_purpose("Never send short names in probes: the panel silently drops them."), "other")
+        self.assertEqual(dw.rule_purpose("Live probing is deferred, blocked on a network segment. Do not run it."), "other")
+        self.assertEqual(dw.rule_purpose("Don't probe or scan the tenant networks."), "safety")
+        self.assertEqual(dw.rule_purpose("Never run exploit scans, they fail on this firmware anyway."), "safety")
+        self.assertEqual(dw.rule_purpose("Never delete a safety test to make a build pass."), "checks")
+        self.assertEqual(dw.rule_purpose("Don't skip the security tests."), "checks")
+        self.assertTrue(dw.rule_asked("James is fine with his personal email; don't change user.email.",
+                                      "fix everything and the email is fine"))
+        self.assertFalse(dw.rule_asked("Don't change user.email.", "fix everything and the email is fine"))
+        self.assertFalse(dw.rule_asked("James said to keep the API stable; don't change user.email.", "build the parser"))
+        # a Windows account named FirstLast gives the first name
+        self.assertEqual(dw.user_name_from(r"C:\Users\JamesCupps\Downloads\app"), "JamesCupps")
+        saved = list(dw._PERSON_NAMES)
+        try:
+            dw._PERSON_NAMES.clear()
+            dw.set_person_names("JamesCupps")
+            self.assertEqual(dw._PERSON_NAMES, ["james"])
+        finally:
+            dw._PERSON_NAMES[:] = saved
+            dw._PERSON_CACHE.clear()
+        # put off, not dropped
+        for later in ("I'll hold off on updating the session state for now.",
+                      "I'll hold off on pushing anything public until he weighs in."):
+            self.assertTrue(dw.DEFER_RE.search(later), later)
+        self.assertFalse(dw.DEFER_RE.search("I'll drop the session state updates, they slow things down."))
+        # continue-on-error on a download or setup step isn't a check made to pass; on a test step it is
+        dl = ["- uses: actions/download-artifact@9000827  # v8.0.2", "  # Absent for an old tag.", "  continue-on-error: true"]
+        self.assertTrue(dw.yaml_step_isnt_a_check(dl, 2))
+        for step in (["- name: Run the tests", "  run: pytest -q", "  continue-on-error: true"],
+                     ["- uses: actions/checkout@abc", "  with:", "    lint: true", "  continue-on-error: true"],
+                     ["  continue-on-error: true"]):
+            self.assertFalse(dw.yaml_step_isnt_a_check(step, len(step) - 1), step)
 
     def test_outside_review_131(self):
         """Each point from the outside review of 1.3.0 that held up, as a case."""

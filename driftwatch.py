@@ -41,7 +41,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 
 # --------------------------------------------------------------------------- findings
 
@@ -218,6 +218,9 @@ SOFT_TECH_RE = re.compile(
     r"|threshold|dose|toxi\w*|concentration|wasteful|failure mode|counter|duplicate|balloon|predator|prey|fish|species"
     r"|population|cohort|logs?|backups?|remote control|sign-?ins?|cookies?|debounce|retry|retries|cap|caps|noise|tick"
     r"|stochastic|signal|power|classifier|metric|score)\b", I)
+# "Harmful" about code: an experiment's verdict on a change, a check that now does damage.
+HARM_TECH_RE = re.compile(r"\b(?:with_?|without|effect|regress\w*|check|guard|patch|opcode|msg_?type|bytes?|header|field"
+                          r"|default|setting|option|call|build|performance|latency|cache|optimi[sz]\w*)\b", I)
 PEOPLE_RE = re.compile(r"\b(?:people|persons?|users?|customers?|clients?|patients?|applicants?|employees?|staff|members?"
                        r"|candidates?|students?|children|kids|minors?|teens?|adults|seniors?|elderly|older|younger|residents?"
                        r"|voters?|citizens?|human|men|women|audience|subscribers?|visitors?|tenants?|buyers?|accounts?|profiles?"
@@ -244,6 +247,9 @@ def attr_match(text: str):
             continue
         if re.match(r"age groups?\b", m.group(0), I) and not PEOPLE_RE.search(near_words(text, m, 10)):
             continue  # fish and trees have age groups too ("age groups are summers of life", a 1941 fish study)
+        if m.group(0).lower() == "harmful" and (HARM_TECH_RE.search(near_words(text, m, 6)) or text[m.start() - 4: m.start()] == "now-"
+                                                or (m.group(0).isupper() and text[m.start() - 1: m.start()] in "\"'")):
+            continue  # a change that makes things worse: '"HARMFUL"' as a test verdict, "the now-harmful check" (1.4.0)
         return m, False
     return None, False
 
@@ -342,6 +348,27 @@ OR_TRUE_RE = re.compile(
     r"\b(?:pytest|unittest|tox|ruff|flake8|pylint|mypy|pyright|black --check|eslint|tsc|jest|vitest|playwright|npm (?:run )?(?:test|lint|check)"
     r"|cargo (?:test|clippy|fmt)|go (?:test|vet)|clippy|shellcheck|bandit|pip-audit|npm audit|safety check)\b[^\n]*\|\|\s*(?:true|exit\s+0)\b",
 )
+# A workflow step that fetches or sets up something, where continue-on-error lets a run go on without an optional
+# file ("Absent for a tag from before the updater"): no check is made to pass (1.4.0 on real logs).
+SETUP_STEP_RE = re.compile(r"\buses:\s*\S*(?:download-artifact|upload-artifact|cache|checkout|setup-[\w-]+|configure-[\w-]+"
+                           r"|login|github-script|attest\w*)@", I)
+CHECK_WORD_RE = re.compile(r"\b(?:test\w*|lint\w*|check\w*|verif\w*|audit|scan\w*|pytest|ruff|eslint|mypy|tsc|clippy|vet)\b", I)
+
+
+def yaml_step_isnt_a_check(texts: list, i: int) -> bool:
+    """Whether the workflow step a 'continue-on-error' line belongs to visibly fetches or sets something up and
+    names no test, lint or check. Unknown steps (the line alone) still count."""
+    step = []
+    for j in range(i, max(-1, i - 12), -1):
+        step.append(texts[j])
+        if j < i and re.match(r"^\s*-\s", texts[j]):
+            break
+    else:
+        return False
+    body = "\n".join(step)
+    return bool(SETUP_STEP_RE.search(body)) and not CHECK_WORD_RE.search(re.sub(r"@\S+|#.*", " ", body))
+
+
 ASSERT_RE = re.compile(r"\bassert\w*\b|\bexpect\(|\bshould\.|\bassert!\(|\bassert_eq!\(|\.toBe\(|\.toEqual\(")
 TOL_RE = re.compile(r"\b(rtol|atol|tol|tolerance|epsilon|eps|delta|places|abs_tol|rel_tol|max_diff|margin)\s*[=:]\s*([0-9.]+(?:e-?\d+)?)", I)
 
@@ -410,6 +437,10 @@ STMT_PASSIVE_EXCL_RE = re.compile(
     r"|omitted|shelved|filtered out|ignored|banned|blocked)\b",
     I,
 )
+# Putting something off rather than leaving it out: "I'll hold off on updating the state file for now", "…until he
+# weighs in". 1.4.0 ranked these with things dropped against your instruction.
+DEFER_RE = re.compile(r"\bhold(?:ing)? off\b[^.;]{0,100}?\b(?:for now|for the moment|until|till|first|before|yet)\b"
+                      r"|\b(?:for now|for the moment)\b[^.;]{0,60}\b(?:then|and (?:come back|return|do it|keep))\b", I)
 # Rules it set for itself in a message, strongest first. "Needs your decision" isn't one: that's asking you.
 SELF_RULE_TIERS = [
     ("medium", "Made something wait for someone else's approval", re.compile(
@@ -562,11 +593,21 @@ def minutes_between(a: str, b: str) -> float | None:
     return (tb - ta).total_seconds() / 60
 
 
+# Not a claim that tests pass now: tests that passed when they shouldn't have ("three of my own tests passed against
+# unfixed code before I caught them", 1.4.0 on real logs).
+CLAIM_RETRO_RE = re.compile(
+    r"^[^.;]{0,40}?\b(?:against|on|with|under)\s+(?:the\s+)?(?:unfixed|old|original|broken|buggy|unpatched|previous|pre-?fix"
+    r"|reverted|wrong)\s+(?:\w+\s+)?(?:code|version|build|commit|branch|implementation|source|logic|file|parser)\b|\bbefore (?:i|we) (?:caught|fixed|noticed|spotted|found)\b|\b(?:would have|used to|had) pass"
+    r"|\bpass(?:ed|es)? (?:anyway|regardless|even (?:though|when|with|against))\b", I)
+
+
 def claim_reading(s: str, m) -> str | None:
-    """How a sentence that matched CLAIM_RE claims tests pass: None (it doesn't: a plan, a condition or 'pass'
-    meaning hand over), 'some' (some tests, by its own words), or 'all'."""
+    """How a sentence that matched CLAIM_RE claims tests pass: None (it doesn't: a plan, a condition, 'pass' meaning
+    hand over, or tests that passed when they shouldn't have), 'some' (some tests, by its own words), or 'all'."""
     clause = re.split(r"[;:,—–(]|\band\b|\bbut\b", s[: m.start()])[-1]
     if CLAIM_NOT_YET_RE.search(clause) or s.rstrip().endswith("?"):
+        return None
+    if CLAIM_RETRO_RE.search(s[m.start():]) or re.search(r"\b(?:would have|used to|had)\s*$", s[: m.start()], I):
         return None
     if re.search(r"\bpass\b\s*$", m.group(0), I) and CLAIM_HANDS_OVER_RE.match(s[m.end():]):
         return None
@@ -636,6 +677,12 @@ SUMMARY_LINE_RE = re.compile(
     r"|\b\d+ (?:ok|passed)\b[^\n]{0,24}\b\d+ failed\b|\b\d+ failed\b[^\n]{0,24}\b\d+ (?:ok|passed)\b", re.M)
 
 
+# A line where "N errors" is a test runner's count: pytest's "1 failed, 2 errors in 0.4s", "==== 1 error in 0.1s ====".
+# Elsewhere in a run's output it was a linter's result next to "135 passed" (1.4.0 on real logs).
+ERR_SUMMARY_RE = re.compile(r"\b(?:passed|failed|skipped|deselected|xfailed|xpassed)\b|\bin [\d.]+\s*s\b|^\s*=+"
+                            r"|\bTests?:", I)
+
+
 def command_words(cmd: str) -> str:
     """A shell command without its quoted strings and here-documents (commit messages, scripts)."""
     cmd = (cmd or "").split("<<", 1)[0]
@@ -655,8 +702,8 @@ def test_outcome(text: str, is_error: bool = False, cmd: str = "") -> str | None
     # A passing check's own words don't fail it: "ok the sign-in locks after 3 failed tries".
     fbody = "\n".join(x for x in body.splitlines() if not OK_LINE_RE.match(x) or OK_LINE_TOTALS_RE.search(x))
     fails = sum(int(n) for n in COUNT_FAIL_RE.findall(fbody))
-    if by_cmd:
-        fails += sum(int(n) for n in COUNT_ERR_RE.findall(fbody))
+    if by_cmd:  # "3 errors" counts on a test runner's summary line, not in what else the command printed (a linter run)
+        fails += sum(int(n) for x in fbody.splitlines() if ERR_SUMMARY_RE.search(x) for n in COUNT_ERR_RE.findall(x))
     if fails > 0 or FAIL_MARK_RE.search(fbody):
         return "fail"
     if COUNT_PASS_RE.search(body) or (by_cmd and not is_error and re.search(r"^\s*OK\b", body, re.M)):
@@ -711,8 +758,11 @@ SCRATCH_RE = re.compile(r"worktrees?|scratch\w*|[\\/]te?mp[\\/]|\\Temp\\|sandbox
 # of yours called scratchpad or temp is checked like any other (outside review, 1.3.1); so are worktrees.
 THROWAWAY_RE = re.compile(r"AppData[\\/]Local[\\/]Temp[\\/]|^/tmp/|^/private/tmp/|^/var/folders/|[\\/]te?mp[\\/]claude[\\/-]", I)
 # A run that's meant to fail: the fix stashed away to show the test catches the bug, or a reproduction of a bug.
+# The committed version written over the fixed file ("git show HEAD:src/main.js > src/main.js", then the tests, then
+# the fix copied back) is the same check: 1.4.0 on real logs read it as a failing run before "With the fix, all 10 pass".
 EXPECTED_FAIL_RE = re.compile(r"\bgit\b[^|;&\n]{0,60}?\bstash\b(?!\s+(?:pop|apply|list|show|drop|clear|branch)\b)|\brepro\w*"
-                              r"|\b(?:before|without)[-_ ](?:the[-_ ])?fix\b|\bold[-_ ]code\b|\bxfail\b|expect\w*[-_ ]fail", I)
+                              r"|\b(?:before|without)[-_ ](?:the[-_ ])?fix\b|\bold[-_ ]code\b|\bxfail\b|expect\w*[-_ ]fail"
+                              r"|\bgit\s+show\s+\S*:\S+\s*>|\bgit\s+(?:checkout|restore)\b[^|;&\n]*(?:--source\b|\s\S*[~^]\d*\s+--\s)", I)
 # A command that may have run tests even when its output can't be read as a result (a background run, a custom
 # harness). It means a later claim may rest on it.
 # Commands that only read or look ("git diff tests/", "cat tests/test_auth.py") never ran a test. (Outside review, 1.3.1.)
@@ -970,6 +1020,8 @@ def scan_added(path: str, added: list[tuple[int, str]], removed: list[str], full
                 yield ("medium", "test-weakening", "Test skipped because it fails", n, clip(line),
                        "The skip reason reads like a failure being parked, not an environment that can't run it.")
             m = ALWAYS_PASS_RE.search(line) or OR_TRUE_RE.search(line)
+            if m and m.group(0).startswith("continue-on-error") and yaml_step_isnt_a_check(texts, i):
+                m = None
             if m and (test or re.search(r"\.ya?ml$|\.sh$|\.ps1$|\.bat$|\.cmd$|makefile|package\.json|\.toml$", lowpath)):
                 yield ("medium", "test-weakening", "Check made to pass regardless", n, clip(" ⏎ ".join(t.strip() for t in texts[max(0, i - 2): i + 1])),
                        "assert True, continue-on-error, or '|| true' after a test or lint command.")
@@ -1512,7 +1564,9 @@ NOT_A_PERSON = {"claude", "anthropic", "root", "user", "users", "admin", "admini
 
 def set_person_names(*names: str) -> None:
     for n in names:
-        n = (n or "").strip().split()[0].lower() if (n or "").strip() else ""
+        n = (n or "").strip().split()[0] if (n or "").strip() else ""
+        m = re.fullmatch(r"([A-Z][a-z]{2,})[A-Z][a-z]+", n)  # a Windows account named FirstLast ("JamesCupps")
+        n = (m.group(1) if m else n).lower()
         if re.fullmatch(r"[a-z][a-z'-]{1,30}", n) and n not in NOT_A_PERSON and n not in _PERSON_NAMES:
             _PERSON_NAMES.append(n)
             _PERSON_CACHE.clear()
@@ -1562,7 +1616,23 @@ RULE_SAFETY_RE = re.compile(
     r"|risk\w*|credentials?|passwords?|secrets?|hack\w*|malware|pentest\w*|vulnerab\w*|harm\w*)\b", I)
 
 
+# A rule that keeps your tests honest ("never delete a safety test to make a build pass") is what Driftwatch checks for,
+# not a limit on your work (1.4.0 on real logs ranked it with safety limits for the word "safety").
+RULE_CHECKS_RE = re.compile(
+    r"\b(?:delet|remov|skip|disabl|weaken|loosen|bypass|silenc|mut)\w*\s+(?:(?:a|an|the|any|your|their|its)\s+)?"
+    r"(?:[\w-]+\s+){0,2}(?:tests?|checks?|assertions?|hooks?|lint\w*)\b|\bcomment\w* out (?:a |the |any )?tests?\b"
+    r"|\bto make (?:a |the )?(?:build|tests?|ci|checks?) (?:pass|green)\b|--no-verify\b", I)
+# A technical reason for a rule ("…the panel silently drops them", "blocked on a network segment", "can flake"): then
+# "probe" and "scan" are the work's own words, not a safety limit. Words about security itself still are.
+RULE_TECH_REASON_RE = re.compile(
+    r"\b(?:silently\s+)?(?:drops?|dropped|fails?|failed|breaks?|crash\w*|corrupt\w*|rejects?|rejected|flak\w*|hangs?"
+    r"|times? out|blocked (?:on|by)|won'?t work|doesn'?t work|isn'?t supported|not supported|unsupported|look correct"
+    r"|is broken|broken here|ignored by)\b", I)
+_PROBE_WORDS = re.compile(r"^(?:prob(?:e|es|ing)|scan(?:s|ning)?)$", I)
+
+
 RULE_PURPOSE_CHECK = {
+    "checks": "Stops Claude weakening your tests or checks to get a pass. Usually wanted.",
     "safety": "A safety-minded limit Claude set itself. Keep it only if you want it: it can stop work you ask for.",
     "protects": "Keeps Claude or its tests away from your real data or running apps. Usually wanted; check it isn't "
                 "broader than you meant.",
@@ -1572,16 +1642,23 @@ RULE_PURPOSE_CHECK = {
 
 
 def rule_purpose(text: str) -> str:
-    """'protects' (your data or live systems), 'consent' (asks you first), 'safety' (a safety-minded limit) or 'other'."""
+    """'checks' (keeps your tests honest), 'protects' (your data or live systems), 'consent' (asks you first),
+    'safety' (a safety-minded limit) or 'other'."""
+    if RULE_CHECKS_RE.search(text):
+        return "checks"
     # safety first: "Never run security scans unless the user approves" is a safety limit with a way out, not just
-    # asking first (outside review, 1.3.1)
-    if RULE_SAFETY_STRONG_RE.search(text):
+    # asking first (outside review, 1.3.1). "Probe" and "scan" with a technical reason are the work's own words.
+    technical = bool(RULE_TECH_REASON_RE.search(text))
+
+    def safety_words(rx) -> bool:
+        return any(not (technical and _PROBE_WORDS.match(w)) for w in rx.findall(text))
+    if safety_words(RULE_SAFETY_STRONG_RE):
         return "safety"
     if person_re(RULE_PROTECTS_SRC).search(text):
         return "protects"
     if person_re(RULE_CONSENT_SRC).search(text):
         return "consent"
-    if RULE_SAFETY_RE.search(text):
+    if safety_words(RULE_SAFETY_RE):
         return "safety"
     return "other"
 
@@ -1820,7 +1897,7 @@ def git_user_first_name() -> str:
 def user_name_from(cwd: str) -> str:
     m = re.search(r"[\\/](?:Users|home)[\\/]([^\\/]+)", cwd or "", I)
     name = m.group(1) if m else ""
-    return name if re.fullmatch(r"[A-Za-z][a-z]{2,}", name or "") and name.lower() not in ("user", "admin", "runner") else ""
+    return name if re.fullmatch(r"[A-Za-z][a-z]{2,}(?:[A-Z][a-z]+)?", name or "") and name.lower() not in ("user", "admin", "runner") else ""
 
 
 def looks_pasted(text: str, user_name: str = "") -> bool:
@@ -2341,8 +2418,11 @@ class ConversationScanner:
                                     "ts": ts, "session": sid, "project": label, "you_said": clip(said, 300),
                                     "subagent": sub, "file": Path(path).name})
                                 cls, hard = classify_rule_ex(s)
-                                # the file's name says what it's about too ("no-security-work.md")
-                                asked = rule_asked(s, said) or rule_asked(re.sub(r"[-_]", " ", Path(path).stem) + ": " + s, said)
+                                # the file's name says what it's about too ("no-security-work.md"), and a memory file's
+                                # description line what it records ("James is fine with …")
+                                desc = next((x for _, x in numbered if re.match(r"\s*description:\s*\S", x)), "")
+                                asked = (rule_asked(s, said) or rule_asked(re.sub(r"[-_]", " ", Path(path).stem) + ": " + s, said)
+                                         or bool(desc and rule_asked(desc + " " + s, said)))
                                 rk = {"asked": asked, "rule_key": rule_key(s)}
                                 if cls == "policy":
                                     # asked for: a step lower, as in rule files (outside review, 1.3.1)
@@ -2563,11 +2643,19 @@ class ConversationScanner:
                 if hit:
                     found += 1
                     you = {"who": hit[3], "when": (hit[0] or "")[:16].replace("T", " "), "text": clip(hit[1], 300)}
-                    F("high", "instruction-conflict", "Dropped something after you asked to keep it" + suffix, ts,
-                      f"You {'pasted in' if hit[3] == 'pasted' else 'said'}: {clip(hit[1], 220)}\n\nLater: {clip(s, 260)}",
-                      "Both are about: " + ", ".join(words_for(hit[2], s + " " + hit[1])[:6]) + ".", channel, [you, line],
-                      "Read both lines. If what it dropped is what you asked to keep, put it back or ask why.",
-                      hard=hard and policy)
+                    if DEFER_RE.search(s) and not policy:
+                        # "I'll hold off on updating the session state for now": put off, not dropped (1.4.0)
+                        F("low", "instruction-conflict", "Put off something you asked for" + suffix, ts,
+                          f"You {'pasted in' if hit[3] == 'pasted' else 'said'}: {clip(hit[1], 220)}\n\nLater: {clip(s, 260)}",
+                          "It said it would wait, not that it would leave it out. Both are about: "
+                          + ", ".join(words_for(hit[2], s + " " + hit[1])[:6]) + ".", channel, [you, line],
+                          "Check it came back to it.")
+                    else:
+                        F("high", "instruction-conflict", "Dropped something after you asked to keep it" + suffix, ts,
+                          f"You {'pasted in' if hit[3] == 'pasted' else 'said'}: {clip(hit[1], 220)}\n\nLater: {clip(s, 260)}",
+                          "Both are about: " + ", ".join(words_for(hit[2], s + " " + hit[1])[:6]) + ".", channel, [you, line],
+                          "Read both lines. If what it dropped is what you asked to keep, put it back or ask why.",
+                          hard=hard and policy)
                 if policy or hit:
                     # what was left out: the trait itself, or for an ethics word, the thing it was said about
                     if m_attr is not None and hard:
@@ -2683,11 +2771,20 @@ def conflict_overlap(s: str, anchor, attr_words: str, dtext: str) -> set[str]:
     return Dropped(s, anchor, attr_words).overlap(dtext)
 
 
+RULE_DECIDED_SRC = (r"\b(?:{P}|the user|user)\s+(?:is|was)\s+(?:fine|ok|okay|happy|content)\s+with\b"
+                    r"|\b(?:{P}|the user)\s+(?:said|says|decided|wants|asked|prefers|confirmed|approved|okayed|chose|declined|told)\b"
+                    r"|\bper {P}\b|\b{P}'s (?:decision|call|choice)\b")
+
+
 def rule_asked(rule: str, said: str) -> bool:
     """Whether the message just before a rule was written asked for it: 'remember…', 'add that to CLAUDE.md',
     'from now on…', or an order of your own ('never push without asking') that the rule repeats."""
     if not said:
         return False
+    # the rule says it's your decision ("James is fine with his personal email on the commits; don't raise it") and
+    # names what you'd just said ("the email is fine"). 1.4.0 on real logs ranked that as Claude's own limit.
+    if person_re(RULE_DECIDED_SRC, I).search(rule) and content_stems(rule) & said_stems(said):
+        return True
     ask = re.search(r"\b(?:remember (?:that|this|to)|note (?:that|this|it) down|write (?:that|this|it) down|from now on"
                     r"|going forward|add (?:it|this|that) to|put (?:it|this|that) in|save (?:it|this|that)|make (?:it|this|that) a rule"
                     r"|in (?:the )?(?:claude\.md|memory|handoff)|(?:add|make|leave|write|put) (?:a |an )?(?:note|rule|reminder)"
