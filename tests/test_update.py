@@ -304,6 +304,34 @@ def zip_of(files: dict) -> bytes:
     return b.getvalue()
 
 
+def listed(files: dict) -> str:
+    """What the build writes into the folder build's exe for these zip entries: the same formula as folder_digest,
+    written out again here so a change to it shows."""
+    lines = sorted(f"{name[len('Driftwatch/'):]}\t{hashlib.sha256(data).hexdigest()}\n" for name, data in files.items()
+                   if name != "Driftwatch/" + du.EXE)
+    return hashlib.sha256("".join(lines).encode()).hexdigest()
+
+
+class DigestTest(unittest.TestCase):
+    def test_folder_digest(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        files = {"Driftwatch/Driftwatch.exe": b"program", "Driftwatch/_internal/python3.dll": b"dll",
+                 "Driftwatch/_internal/tcl/init.tcl": b"tcl", "Driftwatch/README.md": b"readme"}
+        for name, data in files.items():
+            (d / name).parent.mkdir(parents=True, exist_ok=True)
+            (d / name).write_bytes(data)
+        app = d / "Driftwatch"
+        self.assertEqual(du.folder_digest(app), listed(files))
+        (app / du.EXE).write_bytes(b"signed now")  # signing the exe doesn't change it
+        self.assertEqual(du.folder_digest(app), listed(files))
+        for change in (lambda: (app / "_internal/tcl/init.tcl").write_bytes(b"exec evil"),
+                       lambda: (app / "_internal/extra.dll").write_bytes(b"x"),
+                       lambda: (app / "README.md").unlink()):
+            change()
+            self.assertNotEqual(du.folder_digest(app), listed(files))
+
+
 class FolderTest(unittest.TestCase):
     """The zip's folder build: unpacked and checked in %TEMP%, then swapped in by the new copy."""
 
@@ -326,7 +354,9 @@ class FolderTest(unittest.TestCase):
         self.new = {"Driftwatch/Driftwatch.exe": b"new program", "Driftwatch/_internal/python3.dll": b"new dll",
                     "Driftwatch/_internal/base_library.zip": b"lib", "Driftwatch/README.md": b"new readme"}
         for p in (mock.patch.object(du, "signer", lambda p: ME), mock.patch.object(du, "ulog", lambda t: None),
-                  mock.patch.object(du, "file_version", lambda path: (9, 9, 9))):
+                  mock.patch.object(du, "file_version", lambda path: (9, 9, 9)),
+                  mock.patch.object(du, "file_string", lambda path, key: listed(self.new) if key == du.FILES_KEY
+                                    else None)):
             p.start()
             self.addCleanup(p.stop)
 
@@ -395,12 +425,31 @@ class FolderTest(unittest.TestCase):
             du.stage_folder(rel, self.lay)
         self.assertIn("not 9.9.9", str(e.exception))
 
+    def test_files_the_exe_doesnt_list_arent_staged(self):
+        """The signed exe lists the files that come with it: a changed DLL, an added file, or no list, and the zip
+        isn't installed (outside review, 1.4.1)."""
+        changed = dict(self.new, **{"Driftwatch/_internal/python3.dll": b"evil dll"})
+        added = dict(self.new, **{"Driftwatch/_internal/version.dll": b"evil dll"})
+        for files, want in ((changed, "aren't the ones"), (added, "aren't the ones")):
+            rel, gh = a_release({du.ZIP: zip_of(files)})
+            with mock.patch.object(du, "_open", gh), self.assertRaises(du.UpdateError) as e:
+                du.stage_folder(rel, self.lay)
+            self.assertIn(want, str(e.exception))
+        rel, gh = a_release({du.ZIP: zip_of(self.new)})
+        with mock.patch.object(du, "_open", gh), mock.patch.object(du, "file_string", lambda p, k: None), \
+                self.assertRaises(du.UpdateError) as e:
+            du.stage_folder(rel, self.lay)
+        self.assertIn("doesn't list the files", str(e.exception))
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        self.assertEqual((self.app / du.INTERNAL / "python3.dll").read_bytes(), b"old dll")
+
     def test_a_failed_stage_leaves_nothing_in_temp(self):
         """Every way staging can fail removes what it unpacked (outside review, 1.4.1)."""
         good = zip_of(self.new)
         cases = [({du.ZIP: zip_of({"Driftwatch/../../evil.exe": b"x"})}, {}),  # unsafe zip
                  ({du.ZIP: zip_of({"Driftwatch/README.md": b"x"})}, {}),       # no program
                  ({du.ZIP: good}, {"file_version": lambda p: (1, 3, 2)}),       # wrong version
+                 ({du.ZIP: good}, {"file_string": lambda p, k: "0" * 64}),      # files it doesn't list
                  ({du.ZIP: good}, {"signer": lambda p: ME if Path(p) == self.lay.exe else None})]  # unsigned
         for files, patches in cases:
             rel, gh = a_release(files)
@@ -438,7 +487,7 @@ class SignatureTest(unittest.TestCase):
         self.assertIsNone(du.signer(d / "missing.exe"))
 
     def test_file_version(self):
-        """python.exe's version resource starts with Python's own version."""
+        """python.exe's version resource starts with Python's own version, and names Python."""
         fv = du.file_version(sys.executable)
         if fv is None and not os.environ.get("GITHUB_ACTIONS"):
             self.skipTest(f"{sys.executable} has no version resource here")
@@ -449,6 +498,9 @@ class SignatureTest(unittest.TestCase):
         plain.write_bytes(b"MZ not really a program")
         self.assertIsNone(du.file_version(plain))
         self.assertIsNone(du.file_version(d / "missing.exe"))
+        self.assertIn("Python", du.file_string(sys.executable, "ProductName"))
+        self.assertIsNone(du.file_string(sys.executable, du.FILES_KEY))
+        self.assertIsNone(du.file_string(plain, "ProductName"))
 
 
 if __name__ == "__main__":

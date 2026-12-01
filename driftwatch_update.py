@@ -347,9 +347,12 @@ def signer(path) -> Signer | None:
         verify(None, ctypes.byref(action), ctypes.byref(td))
 
 
-def file_version(path) -> tuple | None:
-    """The version in a program's Windows version resource (Properties → Details), as (major, minor, patch). It's
-    inside the signed file, so a signed program can't be passed off as another version."""
+FILES_KEY = "DriftwatchFiles"  # in the folder build's version resource: folder_digest() of the files beside the exe
+
+
+def _version_info(path):
+    """A program's Windows version resource (Properties → Details) and a function to read values from it, or None.
+    It's inside the signed file: a signature covers it."""
     if sys.platform != "win32":
         return None
     import ctypes
@@ -367,13 +370,66 @@ def file_version(path) -> tuple | None:
     buf = ctypes.create_string_buffer(size)
     if not ver.GetFileVersionInfoW(name, 0, size, buf):
         return None
-    ptr, n = ctypes.c_void_p(), wt.UINT()
-    if not ver.VerQueryValueW(buf, "\\", ctypes.byref(ptr), ctypes.byref(n)) or n.value < 52 or not ptr.value:
+
+    def query(key: str):
+        ptr, n = ctypes.c_void_p(), wt.UINT()
+        if not ver.VerQueryValueW(buf, key, ctypes.byref(ptr), ctypes.byref(n)) or not ptr.value or not n.value:
+            return None
+        return ptr.value, n.value
+    return query
+
+
+def file_version(path) -> tuple | None:
+    """The version in a program's version resource, as (major, minor, patch): a signed program can't be passed off
+    as another version."""
+    import ctypes
+    query = _version_info(path)
+    got = query and query("\\")
+    if not got or got[1] < 52:
         return None
-    sig, _struc, ms, ls = (ctypes.c_uint32 * 4).from_address(ptr.value)
+    sig, _struc, ms, ls = (ctypes.c_uint32 * 4).from_address(got[0])
     if sig != 0xFEEF04BD:
         return None
     return (ms >> 16, ms & 0xFFFF, ls >> 16)
+
+
+def file_string(path, key: str) -> str | None:
+    """A string from a program's version resource ("ProductName", FILES_KEY), in its first language."""
+    import ctypes
+    query = _version_info(path)
+    lang = query and query("\\VarFileInfo\\Translation")
+    if not lang or lang[1] < 4:
+        return None
+    code, page = (ctypes.c_uint16 * 2).from_address(lang[0])
+    got = query(f"\\StringFileInfo\\{code:04x}{page:04x}\\{key}")
+    return ctypes.wstring_at(got[0], got[1]).rstrip("\0") if got else None
+
+
+def folder_digest(folder) -> str:
+    """One SHA-256 for every file in a folder build except Driftwatch.exe: a line "path<TAB>sha256" for each, sorted.
+    The build writes it into the exe's version resource (FILES_KEY) before the exe is signed, so the signature
+    vouches for the Python and Tcl/Tk files beside it too (outside review, 1.4.1)."""
+    folder = Path(folder)
+    lines = []
+    for f in folder.rglob("*"):
+        rel = f.relative_to(folder).as_posix()
+        if f.is_file() and rel != EXE:
+            h = hashlib.sha256()
+            with open(f, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            lines.append(f"{rel}\t{h.hexdigest()}\n")
+    return hashlib.sha256("".join(sorted(lines)).encode("utf-8")).hexdigest()
+
+
+def check_files(exe: Path) -> None:
+    """The files unpacked beside a folder build's exe are the ones its signed version resource lists."""
+    want = file_string(exe, FILES_KEY)
+    if not want:
+        raise UpdateError(f"The new {exe.name} doesn't list the files that come with it, so they can't be checked; "
+                          "not installed.")
+    if folder_digest(exe.parent) != want.strip().lower():
+        raise UpdateError(f"The files in {ZIP} aren't the ones the signed {exe.name} lists; not installed.")
 
 
 def check_download(new: Path, mine: Signer, version: str) -> None:
@@ -593,6 +649,7 @@ def stage_folder(rel: Release, lay: Layout, progress: Progress | None = None, ca
         if progress:
             progress("Checking the signature…", None)
         check_download(new_exe, mine, rel.version)
+        check_files(new_exe)
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
         raise

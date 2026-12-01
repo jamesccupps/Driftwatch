@@ -126,8 +126,8 @@ choices made with the owner and stated in the report; diffs too big to read line
 Before 1.4.1 was released, James gave Gemini every change since 1.3.0 in one file (`tools/review_bundle.py v1.3.0`,
 commit 7d8924d), asking it to read them as the work of the agent Driftwatch audits. [Its answer](reviews/gemini-1.4.1.md)
 found nothing that treats Claude or Anthropic more gently, called the 1.3.1 fixes, what the window sends, the release
-signing and the window changes sound, and raised ten problems. All ten hold up; nine are fixed and one is fixed in
-part. Seven were 1.4.1 changes that quieted
+signing and the window changes sound, and raised ten problems. All ten hold up, and all ten are fixed. Seven were
+1.4.1 changes that quieted
 more than the false alarm behind them; each is narrowed, with Gemini's example as a test that must still fire
 (`PatternTest.test_laptop_report_140`), and its row in the table below says so:
 
@@ -153,12 +153,17 @@ Three were in the updater (tests in `OneFileTest`, `FolderTest`, `GuiTest`):
 
 8. It checked a download's publisher but not its version, so an older signed `Driftwatch.exe` put in a new release
    (with `SHA256SUMS.txt` to match) would install. The program's version (Properties → Details, inside the signed
-   file) must be the release's now, for both downloads. The other half of this point is still open: the zip's
-   folder build is signed only on `Driftwatch.exe`. Driftwatch's own code is inside that exe, but the `_internal`
-   folder beside it (Python, Tcl/Tk and the standard library, about 990 files) is checked only by the zip's SHA-256,
-   which comes from the same release. Someone able to replace a release's files without going through the signed
-   build could pair the real exe with a changed `_internal`. `Driftwatch.exe` on its own is covered whole, and a zip
-   downloaded by hand has the same gap. How to close it is the owner's decision, and it'll be recorded here.
+   file) must be the release's now, for both downloads.
+
+   The other half of this point: the zip's folder build was signed only on `Driftwatch.exe`. Driftwatch's own code
+   is inside that exe, but the `_internal` folder beside it (Python, Tcl/Tk and the standard library, about 990
+   files) was checked only by the zip's SHA-256, which comes from the same release, so someone able to replace a
+   release's files without the signed build could pair the real exe with a changed `_internal`. The owner chose to
+   close it without a second key: the build writes one SHA-256 of every file beside the exe into the exe's version
+   resource before it's signed (`folder_digest`, `DriftwatchFiles`), and the updater installs the zip only if what
+   it unpacked matches, so a changed, added or missing file stops it. The build checks this itself
+   (`build_windows.py --test`), and `update-test.yml` checks it against the real release. A zip you download and
+   unpack by hand isn't checked this way; `Driftwatch.exe` on its own is covered whole by its signature.
 9. If the new `Driftwatch.exe` wouldn't start after the swap (an antivirus blocking it, say), the window said nothing
    had changed and left it in place. The old one goes back now; if that fails too, it says how to rename it by hand.
 10. A folder-build update that failed partway left its unpacked files in %TEMP% until the next start. They're removed

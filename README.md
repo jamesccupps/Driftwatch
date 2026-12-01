@@ -143,7 +143,8 @@ file that unpacks itself each time it starts. Each release lists the SHA-256 of 
 
 **Updating:** from 1.4.0 on, Help → **Check for updates…** shows what's new and **Update and restart** installs it.
 It checks the download's SHA-256 against the release, that Windows says it's signed by the same publisher as your
-copy, and that it's the version the release says, and leaves your settings and reports alone. Copies from Scoop update with `scoop update driftwatch`.
+copy, that it's the version the release says, and for the zip, that every file in it is one the signed program
+lists. It leaves your settings and reports alone. Copies from Scoop update with `scoop update driftwatch`.
 
 **From source (Windows, Linux, macOS):** Python 3.10 or newer, nothing else.
 

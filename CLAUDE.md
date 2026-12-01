@@ -28,10 +28,12 @@ thing being audited, so the rules below are stricter than usual. Read them first
 - `driftwatch.py`: everything that checks (patterns, git, transcripts, chat export, report) and the command line.
   `run(Options, progress, cancel)` is what the window calls.
 - `driftwatch_update.py`: updates for the Windows downloads (Help → Check for updates). Installs a release only if
-  its SHA-256 matches `SHA256SUMS.txt` and it's Authenticode-signed by the same publisher as the running copy.
+  its SHA-256 matches `SHA256SUMS.txt`, it's Authenticode-signed by the same publisher as the running copy, its
+  version resource is the release's version, and (folder build) the files beside the exe match the `DriftwatchFiles`
+  string in its version resource (`folder_digest`; `build_windows.py` builds the folder twice to write it).
   Driftwatch.exe swaps by rename; the folder build stages in %TEMP% and swaps with `--finish-update`; Scoop copies
   defer to `scoop update`. What it reads from a release (tag `vX.Y.Z`, the three file names, the zip's `Driftwatch/`
-  folder) can't change. `update-test.yml` has each new release update itself on Windows.
+  folder, the version resource and `DriftwatchFiles` with folder_digest's format) can't change. `update-test.yml` has each new release update itself on Windows.
 - `driftwatch_gui.py`: the window (Tk). The Results tab lists findings and shows the selected one's lines;
   "Not a problem" is saved in `dismissed.json` next to the settings. Background threads get the queue, never the
   window (see `bg()`). `--demo` runs it on the made-up case; `--selftest` opens and closes it; `--cli` passes

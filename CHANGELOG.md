@@ -32,7 +32,10 @@ that must still fire. The updater now:
 - installs a download only if its version (Properties → Details) is the release's, so an older signed program put
   in a new release isn't installed;
 - puts the old `Driftwatch.exe` back if the new one won't start, instead of saying nothing changed;
-- removes what it unpacked in `%TEMP%` when a folder-build update fails.
+- removes what it unpacked in `%TEMP%` when a folder-build update fails;
+- checks every file in the zip, not just `Driftwatch.exe`: the build writes a SHA-256 of the files beside the exe
+  (Python, Tcl/Tk, the standard library) into the exe's version information before it's signed, and the update is
+  installed only if what it unpacked matches. The folder is built twice to do it.
 
 [REVIEW.md](REVIEW.md#a-third-outside-review-141) has every point and what was done, and
 [reviews/gemini-1.4.1.md](reviews/gemini-1.4.1.md) the review in full. The window's About box, the README and the

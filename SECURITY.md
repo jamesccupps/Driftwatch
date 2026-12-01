@@ -19,8 +19,9 @@ Expect an answer within a few days.
   The update check sends nothing but its requests.
 - An update is installed only if its SHA-256 matches the release's `SHA256SUMS.txt`, Windows says it's validly
   signed by the same publisher as the copy that's running, and its version resource is the release's version (see
-  `driftwatch_update.py`). For the zip's folder build the signature covers `Driftwatch.exe`, which holds Driftwatch's
-  own code; the Python and Tcl/Tk files beside it are checked by the SHA-256 only ([REVIEW.md](REVIEW.md#a-third-outside-review-141)).
+  `driftwatch_update.py`). For the zip's folder build, the signed `Driftwatch.exe` also lists a SHA-256 of every file
+  beside it, and the update is installed only if what was unpacked matches
+  ([REVIEW.md](REVIEW.md#a-third-outside-review-141)).
 - Reports contain excerpts of your code and conversations. Treat them like the logs they came from.
 
 ## Outside reviews
