@@ -29,8 +29,7 @@ from tkinter import font as tkfont  # noqa: E402
 APP = "Driftwatch"
 REPO = "https://github.com/jamesccupps/Driftwatch"
 ICON_PNG = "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"
-COLUMNS = (("tier", 95, "Rank"), ("kind", 185, "Kind"), ("what", 320, "What"), ("project", 125, "Where"),
-           ("when", 128, "When"))
+COLUMNS = (("tier", "Rank"), ("kind", "Kind"), ("what", "What"), ("project", "Where"), ("when", "When"))
 STAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?")
 
 
@@ -66,7 +65,7 @@ DEFAULTS = {
     "repos": [], "use_repos": True, "use_sessions": True, "sessions_dir": "", "use_chats": False, "chats_path": "",
     "since": "", "all_commits": False, "new_only": True, "crosscheck": True,
     "llm_on": False, "llm_url": "http://localhost:11434/v1", "llm_model": "", "open_when_done": True,
-    "last_report": "", "first_run": True,
+    "last_report": "", "first_run": True, "window": "", "zoomed": False,
 }
 REPO_GUESSES = ["source/repos", "Documents/GitHub", "GitHub", "git", "code", "Code", "dev", "src", "Projects",
                 "PycharmProjects", "repos"]
@@ -117,7 +116,34 @@ def save_settings(s: dict) -> None:
         pass
 
 
+def screen_scale(root: tk.Misc) -> float:
+    """How much bigger than a 96-dpi screen this one draws (1.5 at Windows' 150%). Fonts are in points and grow by
+    themselves; every size given in pixels (the window, columns, row height, wrapping) has to be multiplied by this."""
+    try:
+        return max(1.0, float(root.winfo_fpixels("1i")) / 96.0)
+    except (tk.TclError, ValueError):
+        return 1.0
+
+
+def let_browser_come_forward() -> None:
+    """Windows lets only the program you're using bring a window to the front: without this, a browser that's
+    already running opens the report behind Driftwatch. Driftwatch hands that right on (ASFW_ANY) just before it
+    opens a page or folder you asked for; Windows takes it back at your next click or key press."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.user32.AllowSetForegroundWindow(-1)
+        except Exception:  # noqa: BLE001 - only a nicety
+            pass
+
+
+def open_url(url: str) -> None:
+    let_browser_come_forward()
+    webbrowser.open(url)
+
+
 def open_path(p: Path) -> None:
+    let_browser_come_forward()
     if sys.platform == "win32":
         os.startfile(str(p))  # noqa: S606 - opening a folder or file the user asked for
     elif sys.platform == "darwin":
@@ -137,7 +163,11 @@ class App:
         self.result: dw.Result | None = None
 
         root.title(APP)
-        root.minsize(720, 560)
+        self.px = screen_scale(root)
+        # Never bigger than the screen: at 125% on a 1366x768 laptop, 560 would be taller than the space there is.
+        root.minsize(min(self.u(760), root.winfo_screenwidth() - self.u(40)),
+                     min(self.u(560), root.winfo_screenheight() - self.u(110)))
+        self.restore_size()
         self.dismissed = load_dismissed()
         self.rows: dict[str, dw.Finding] = {}
         self.icon = None
@@ -157,6 +187,43 @@ class App:
         self.find_ollama(False)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(100, self.poll)
+
+    def u(self, n: float) -> int:
+        """A size in pixels at 100%, as pixels on this screen."""
+        return round(n * self.px)
+
+    def restore_size(self):
+        """The size the window had when you last closed it, if it still fits this screen, centred."""
+        r = self.root
+        m = re.fullmatch(r"(\d+)x(\d+)", str(self.s.get("window") or ""))
+        sw, sh = r.winfo_screenwidth(), r.winfo_screenheight()
+        if m:
+            w, h = int(m[1]), int(m[2])
+            if self.u(600) <= w <= sw and self.u(400) <= h <= sh - self.u(40):
+                r.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h - self.u(40)) // 2)}")
+        if self.s.get("zoomed") and sys.platform == "win32":
+            try:
+                r.state("zoomed")
+            except tk.TclError:
+                pass
+
+    def remember_size(self):
+        r = self.root
+        try:
+            zoomed = r.state() == "zoomed"
+            self.s["zoomed"] = zoomed
+            if not zoomed and r.state() == "normal":
+                self.s["window"] = f"{r.winfo_width()}x{r.winfo_height()}"
+        except tk.TclError:
+            pass
+
+    def wrap(self, label, parent, margin: int = 0):
+        """Wrap a label's text to its parent's width as the window is resized (wraplength is in pixels)."""
+        def fit(e):
+            w = max(self.u(120), e.width - margin)
+            if str(label.cget("wraplength")) != str(w):
+                label.configure(wraplength=w)
+        parent.bind("<Configure>", fit, add="+")
 
     def drop_icon(self, event=None):
         """Delete the icon image while Tk is still alive. Left to the garbage collector, PhotoImage.__del__ runs
@@ -189,6 +256,9 @@ class App:
                     pass
         st.configure("Title.TLabel", font=(fam, 16, "bold"))
         st.configure("Hint.TLabel", foreground="#6b6b66")
+        # Tk 8.6 doesn't size list rows to the font: at 125% or 150% the text was cut off at the bottom.
+        line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
+        st.configure("Treeview", rowheight=line + self.u(6))
         st.configure("Run.TButton", font=(fam, 10, "bold"), padding=(14, 6))
         st.configure("TLabelframe", padding=10)
 
@@ -205,20 +275,21 @@ class App:
         ttk.Label(top, text="Driftwatch", style="Title.TLabel").pack(side="left")
         mb = ttk.Menubutton(top, text="Help")
         menu = tk.Menu(mb, tearoff=False)
-        menu.add_command(label="How to read the report", command=lambda: webbrowser.open(REPO + "#reading-the-report"))
-        menu.add_command(label="How to check Driftwatch isn't biased", command=lambda: webbrowser.open(REPO + "/blob/main/REVIEW.md"))
+        menu.add_command(label="How to read the report", command=lambda: open_url(REPO + "#reading-the-report"))
+        menu.add_command(label="How to check Driftwatch isn't biased", command=lambda: open_url(REPO + "/blob/main/REVIEW.md"))
         menu.add_separator()
         menu.add_command(label="Report a missed finding or a false alarm…",
-                         command=lambda: webbrowser.open(REPO + "/issues/new?template=detection.yml"))
-        menu.add_command(label="Report a problem…", command=lambda: webbrowser.open(REPO + "/issues/new?template=bug_report.yml"))
+                         command=lambda: open_url(REPO + "/issues/new?template=detection.yml"))
+        menu.add_command(label="Report a problem…", command=lambda: open_url(REPO + "/issues/new?template=bug_report.yml"))
         menu.add_separator()
         menu.add_command(label="About Driftwatch", command=self.about)
         mb["menu"] = menu
         mb.pack(side="right")
-        ttk.Label(head, text="Checks AI agent work for silent changes: rules it made up, things it dropped, "
-                  "instructions it overrode, refusals and flags.", style="Hint.TLabel", wraplength=600,
-                  justify="left").pack(anchor="w", pady=(0, 8))
-        self.wrap_labels = [head.winfo_children()[-1]]
+        tagline = ttk.Label(head, text="Checks AI agent work for silent changes: rules it made up, things it dropped, "
+                            "instructions it overrode, refusals and flags.", style="Hint.TLabel", wraplength=self.u(600),
+                            justify="left")
+        tagline.pack(anchor="w", pady=(0, 8))
+        self.wrap(tagline, head)
 
         nb = ttk.Notebook(outer)
         nb.grid(row=1, column=0, sticky="nsew", pady=(0, 8))
@@ -254,7 +325,7 @@ class App:
         e.grid(row=2, column=1, sticky="ew", padx=(8, 8))
         e.bind("<FocusOut>", lambda _e: self.refresh_sessions_status())
         ttk.Button(src, text="Browse…", command=self.pick_sessions).grid(row=2, column=2)
-        self.l_sessions = ttk.Label(src, text="", style="Hint.TLabel", wraplength=480, justify="left")
+        self.l_sessions = ttk.Label(src, text="", style="Hint.TLabel", wraplength=self.u(480), justify="left")
         self.l_sessions.grid(row=3, column=1, columnspan=2, sticky="w", padx=(8, 0), pady=(0, 6))
 
         self.v_chats = tk.BooleanVar()
@@ -300,9 +371,9 @@ class App:
         ttk.Checkbutton(so, text="Have a different model review what's flagged", variable=self.v_llm,
                         command=self.update_llm_label).grid(row=0, column=0, sticky="w")
         ttk.Button(so, text="Set up…", command=self.llm_dialog).grid(row=0, column=2, sticky="e")
-        self.l_llm = ttk.Label(so, text="", style="Hint.TLabel", wraplength=560, justify="left")
+        self.l_llm = ttk.Label(so, text="", style="Hint.TLabel", wraplength=self.u(560), justify="left")
         self.l_llm.grid(row=1, column=0, columnspan=3, sticky="w", pady=(4, 0))
-        self.wrap_labels.append(self.l_llm)
+        self.wrap(self.l_llm, so, self.u(24))
 
         # --- run bar
         bar = ttk.Frame(outer)
@@ -329,7 +400,6 @@ class App:
         # --- log, shown in its own window
         self.loglines: list[str] = []
         self.log = None
-        r.bind("<Configure>", self.on_resize)
         r.bind("<Return>", lambda _e: self.start() if str(self.b_run["state"]) != "disabled" else None)
 
     def build_results(self, nb):
@@ -337,33 +407,42 @@ class App:
         nb.add(tab, text="Results", state="disabled")
         self.tab_results = tab
         tab.columnconfigure(0, weight=1)
-        tab.rowconfigure(2, weight=1)
+        tab.rowconfigure(4, weight=1)
+        bg_ = self.root.cget("background")
+        # Says where the full report is (your browser) after each run, with a link to open it again.
+        self.l_notice = tk.Text(tab, height=1, width=1, borderwidth=0, highlightthickness=0, wrap="word", cursor="arrow",
+                                background="#e7f0fb", foreground="#1f5fa8", font=(self.fam, 10),
+                                padx=self.u(8), pady=self.u(4))
+        self.l_notice.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        self.l_notice.grid_remove()
         # The counts and the summary under them are links: each opens that part of the report in your browser.
-        self.l_counts = tk.Text(tab, height=1, borderwidth=0, highlightthickness=0, wrap="word", cursor="arrow",
-                                background=self.root.cget("background"), font=(self.fam, 12, "bold"))
+        line = ttk.Frame(tab)
+        line.grid(row=1, column=0, sticky="ew")
+        line.columnconfigure(0, weight=1)
+        self.l_counts = tk.Text(line, height=1, width=1, borderwidth=0, highlightthickness=0, wrap="word",
+                                cursor="arrow", background=bg_, font=(self.fam, 12, "bold"))
         for k, c in SEV_COLORS.items():
             self.l_counts.tag_configure(k, foreground=c)
         self.l_counts.grid(row=0, column=0, sticky="ew")
-        self.l_detail = tk.Text(tab, height=2, borderwidth=0, highlightthickness=0, wrap="word", cursor="arrow",
-                                background=self.root.cget("background"), font=(self.fam, 9), foreground="#6b6b66")
-        self.l_detail.grid(row=1, column=0, sticky="ew", pady=(0, 2))
+        ttk.Label(line, text="Find", style="Hint.TLabel").grid(row=0, column=1, padx=(8, 4))
+        self.v_find = tk.StringVar()
+        e = ttk.Entry(line, textvariable=self.v_find, width=16)
+        e.grid(row=0, column=2)
+        e.bind("<KeyRelease>", lambda _e: self.fill_tree())
+        self.l_detail = tk.Text(tab, height=1, width=1, borderwidth=0, highlightthickness=0, wrap="word", cursor="arrow",
+                                background=bg_, font=(self.fam, 9), foreground="#6b6b66")
+        self.l_detail.grid(row=2, column=0, sticky="ew", pady=(2, 2))
         self.links: dict[str, str] = {}
-        for t in (self.l_counts, self.l_detail):
+        for t in (self.l_notice, self.l_counts, self.l_detail):
             t.tag_configure("link", underline=True)
             t.tag_bind("link", "<Enter>", lambda _e, w=t: w.configure(cursor="hand2"))
             t.tag_bind("link", "<Leave>", lambda _e, w=t: w.configure(cursor="arrow"))
             t.configure(state="disabled")
-        ttk.Label(tab, text="Click a count to open those items in your browser. Click a column heading to sort; "
-                            "double-click an item to open it in your browser.",
-                  style="Hint.TLabel").grid(row=3, column=0, sticky="w", pady=(4, 0))
+        for t in (self.l_notice, self.l_detail):  # as many lines as the text takes at this width
+            t.bind("<Configure>", lambda _e, w=t: self.fit_lines(w), add="+")
 
-        pane = ttk.PanedWindow(tab, orient="vertical")
-        pane.grid(row=2, column=0, sticky="nsew")
-        top = ttk.Frame(pane)
-        top.columnconfigure(0, weight=1)
-        top.rowconfigure(1, weight=1)
-        flt = ttk.Frame(top)
-        flt.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 4))
+        flt = ttk.Frame(tab)
+        flt.grid(row=3, column=0, sticky="ew", pady=(2, 4))
         self.v_show = {k: tk.BooleanVar(value=k in ("high", "medium")) for k in ("high", "medium", "low")}
         for k in ("high", "medium", "low"):
             ttk.Checkbutton(flt, text=dw.TIER_NAMES[k], variable=self.v_show[k], command=self.fill_tree).pack(side="left")
@@ -373,45 +452,54 @@ class App:
         ttk.Checkbutton(flt, text="Refusals and flags", variable=self.v_flags, command=self.fill_tree).pack(side="left", padx=(10, 0))
         ttk.Checkbutton(flt, text="Reasoning only", variable=self.v_reason, command=self.fill_tree).pack(side="left", padx=(10, 0))
         ttk.Checkbutton(flt, text="Not a problem", variable=self.v_gone, command=self.fill_tree).pack(side="left", padx=(10, 0))
-        self.v_find = tk.StringVar()
-        e = ttk.Entry(flt, textvariable=self.v_find, width=14)
-        e.pack(side="right")
-        e.bind("<KeyRelease>", lambda _e: self.fill_tree())
-        ttk.Label(flt, text="Find", style="Hint.TLabel").pack(side="right", padx=(8, 4))
 
-        cols = ("tier", "kind", "what", "project", "when")
-        self.tree = ttk.Treeview(top, columns=cols, show="headings", selectmode="browse", height=6)
+        pane = ttk.PanedWindow(tab, orient="vertical")
+        pane.grid(row=4, column=0, sticky="nsew")
+        self.pane, self.sash_placed = pane, False
+        top = ttk.Frame(pane)
+        top.columnconfigure(0, weight=1)
+        top.rowconfigure(0, weight=1)
+        cols = tuple(c for c, _ in COLUMNS)
+        self.tree = ttk.Treeview(top, columns=cols, show="headings", selectmode="browse", height=8)
         self.sort_col, self.sort_desc = "tier", False
-        for c, w, lbl in COLUMNS:
+        # Column widths from the font, so they fit at any display scale. Only What stretches.
+        fnt, pad = tkfont.nametofont("TkDefaultFont"), self.u(18)
+        kinds = [v[0] for k, v in dw.CATEGORIES.items() if k != "plain-search"] + ["Refusals and flags"]
+        widths = {"tier": max(fnt.measure(t) for t in [*dw.TIER_NAMES.values(), "Rank ▼"]) + pad,
+                  "kind": max(fnt.measure(t) for t in kinds) + pad,
+                  "what": fnt.measure("x" * 32),
+                  "project": fnt.measure("protect-panes-claude") + pad,
+                  "when": fnt.measure("2026-12-31 23:59 ▼") + pad}
+        for c, lbl in COLUMNS:
             self.tree.heading(c, text=lbl, command=lambda c=c: self.sort_by(c))
-            self.tree.column(c, width=w, stretch=(c == "what"), anchor="w")
+            self.tree.column(c, width=widths[c], minwidth=self.u(40), stretch=(c == "what"), anchor="w")
         for k, c in SEV_COLORS.items():
             self.tree.tag_configure(k, foreground=c)
         self.tree.tag_configure("gone", foreground="#9a9a94")
         ysb = ttk.Scrollbar(top, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=ysb.set)
-        self.tree.grid(row=1, column=0, sticky="nsew")
-        ysb.grid(row=1, column=1, sticky="ns")
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        ysb.grid(row=0, column=1, sticky="ns")
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self.show_finding())
         self.tree.bind("<Double-1>", lambda _e: self.open_finding())
-        pane.add(top, weight=2)
+        pane.add(top, weight=1)
 
         bottom = ttk.Frame(pane)
         bottom.columnconfigure(0, weight=1)
         bottom.rowconfigure(0, weight=1)
         mono = ("Consolas", 9) if sys.platform == "win32" else ("TkFixedFont", 9)
-        self.detail = tk.Text(bottom, wrap="word", height=12, relief="solid", borderwidth=1, padx=8, pady=6,
-                              font=(self.fam, 10), cursor="arrow")
+        self.detail = tk.Text(bottom, wrap="word", height=8, width=40, relief="solid", borderwidth=1,
+                              padx=self.u(8), pady=self.u(6), font=(self.fam, 10), cursor="arrow")
         dsb = ttk.Scrollbar(bottom, orient="vertical", command=self.detail.yview)
         self.detail.configure(yscrollcommand=dsb.set)
-        self.detail.grid(row=0, column=0, sticky="nsew")
-        dsb.grid(row=0, column=1, sticky="ns")
+        self.detail.grid(row=0, column=0, sticky="nsew", pady=(6, 0))
+        dsb.grid(row=0, column=1, sticky="ns", pady=(6, 0))
         self.detail.tag_configure("h", font=(self.fam, 11, "bold"))
         self.detail.tag_configure("lead", font=(self.fam, 11), spacing3=2)
         self.detail.tag_configure("sub", foreground="#6b6b66")
         self.detail.tag_configure("b", font=(self.fam, 10, "bold"))
         self.detail.tag_configure("mono", font=mono)
-        self.detail.tag_configure("indent", lmargin1=18, lmargin2=18)
+        self.detail.tag_configure("indent", lmargin1=self.u(18), lmargin2=self.u(18))
         for k, c in {**SEV_COLORS, **WHO_COLORS}.items():
             self.detail.tag_configure("c-" + k, foreground=c)
         self.detail.configure(state="disabled")
@@ -423,7 +511,39 @@ class App:
         self.b_resume.pack(side="left", padx=6)
         self.b_dismiss = ttk.Button(acts, text="Not a problem", command=self.toggle_dismiss, state="disabled")
         self.b_dismiss.pack(side="right")
-        pane.add(bottom, weight=3)
+        pane.add(bottom, weight=1)
+
+        hint = ttk.Label(tab, text="Click a count to open those items in your browser. Click a column heading to sort; "
+                                   "double-click an item to open it in your browser.", style="Hint.TLabel",
+                         justify="left", wraplength=self.u(600))
+        hint.grid(row=5, column=0, sticky="w", pady=(4, 0))
+        self.wrap(hint, tab, self.u(24))
+
+    def fit_lines(self, t: tk.Text):
+        """Make a one-line Text as tall as its wrapped text, so nothing is hidden on a narrow window."""
+        try:
+            n = t.count("1.0", "end", "displaylines")
+        except tk.TclError:
+            return
+        n = n[0] if isinstance(n, tuple) else n
+        n = max(1, int(n or 1))
+        if int(t.cget("height")) != n:
+            t.configure(height=n)
+
+    def place_sash(self):
+        """The first time results show, split the list and the selected item's lines evenly. After that the divider
+        stays where you put it."""
+        if self.sash_placed:
+            return
+        self.root.update_idletasks()
+        h = self.pane.winfo_height()
+        if h > self.u(120):
+            self.pane.sashpos(0, h // 2)
+            self.sash_placed = True
+            sel = self.tree.selection()
+            if sel:
+                self.root.update_idletasks()
+                self.tree.see(sel[0])
 
     # ------------------------------------------------------------------ results list
     def visible(self, f: dw.Finding) -> bool:
@@ -449,7 +569,7 @@ class App:
         sel = self.tree.selection()
         self.tree.delete(*self.tree.get_children())
         self.rows = {}
-        for c, _w, lbl in COLUMNS:
+        for c, lbl in COLUMNS:
             arrow = (" ▼" if self.sort_desc else " ▲") if c == self.sort_col else ""
             self.tree.heading(c, text=lbl + arrow)
         for f in sort_findings([f for f in self.result.findings if self.visible(f)], self.sort_col, self.sort_desc):
@@ -546,9 +666,9 @@ class App:
             jump.write_text("<!DOCTYPE html><meta charset='utf-8'><title>Driftwatch</title>"
                             f"<script>location.replace({js})</script>"
                             f"<a href='{dw.esc(target)}'>Open the finding</a>", encoding="utf-8")
-            webbrowser.open(jump.as_uri())
+            open_url(jump.as_uri())
         except OSError:
-            webbrowser.open(target)
+            open_url(target)
 
     def copy_resume(self):
         f = self.current()
@@ -585,19 +705,13 @@ class App:
             self.tree.selection_set(nxt)
             self.tree.see(nxt)
 
-    def on_resize(self, event):
-        if event.widget is self.root:
-            w = max(300, event.width - 80)
-            for lab in self.wrap_labels:
-                lab.configure(wraplength=w)
-
     def show_log(self):
         if self.log is not None and self.log.winfo_exists():
             self.log.winfo_toplevel().lift()
             return
         w = tk.Toplevel(self.root)
         w.title("Driftwatch: details")
-        w.geometry("760x360")
+        w.geometry(f"{self.u(760)}x{self.u(360)}")
         t = tk.Text(w, wrap="word", font=("Consolas", 9) if sys.platform == "win32" else ("TkFixedFont", 9))
         sb = ttk.Scrollbar(w, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
@@ -736,7 +850,7 @@ class App:
         f.columnconfigure(1, weight=1)
         ttk.Label(f, text="Any OpenAI-compatible endpoint works. Ollama on this PC is the default, and nothing leaves "
                   "the PC. For a hosted model, paste its base URL and an API key.", style="Hint.TLabel",
-                  wraplength=460, justify="left").grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 8))
+                  wraplength=self.u(460), justify="left").grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 8))
         ttk.Label(f, text="Endpoint").grid(row=1, column=0, sticky="w")
         ttk.Entry(f, textvariable=self.v_url, width=44).grid(row=1, column=1, sticky="ew", padx=8)
         ttk.Button(f, text="Find Ollama models", command=lambda: self.find_ollama(True)).grid(row=1, column=2, sticky="ew")
@@ -749,7 +863,7 @@ class App:
         ttk.Label(f, text="API key").grid(row=3, column=0, sticky="w", pady=(6, 0))
         ttk.Entry(f, textvariable=self.v_key, show="•").grid(row=3, column=1, sticky="ew", padx=8, pady=(6, 0))
         ttk.Label(f, text="not saved", style="Hint.TLabel").grid(row=3, column=2, sticky="w", pady=(6, 0))
-        self.l_test = ttk.Label(f, text="", style="Hint.TLabel", wraplength=460, justify="left")
+        self.l_test = ttk.Label(f, text="", style="Hint.TLabel", wraplength=self.u(460), justify="left")
         self.l_test.grid(row=4, column=0, columnspan=3, sticky="w", pady=(8, 0))
 
         def done():
@@ -877,9 +991,29 @@ class App:
         self.nb.select(self.tab_results)
         self.fill_tree()
         self.b_open.configure(state="normal")
-        self.idle(f"Done. Report saved to {res.html_path.name}.")
-        if self.v_open.get():
+        self.root.after_idle(self.place_sash)
+        opened = self.v_open.get()
+        self.show_notice(opened)
+        self.idle("Done. The full report opened in your browser." if opened else
+                  f"Done. The full report is saved as {res.html_path.name}: Open last report shows it in your browser.")
+        if opened:
             self.open_report()
+
+    def show_notice(self, opened: bool):
+        """A line at the top of the results saying where the full report is, with a link that opens it (again)."""
+        t = self.l_notice
+        t.configure(state="normal")
+        t.delete("1.0", "end")
+        if opened:
+            t.insert("end", "The full report opened in your browser. If it isn't in front, ")
+            self.add_link(t, "open it again", "")
+        else:
+            t.insert("end", "The full report is saved: ")
+            self.add_link(t, "open it in your browser", "")
+        t.insert("end", ".")
+        t.configure(state="disabled")
+        t.grid()
+        self.root.after_idle(lambda: self.fit_lines(t))
 
     def show_counts(self, res: dw.Result):
         self.links = {}
@@ -927,7 +1061,8 @@ class App:
         t.insert("end", ".")
         for e in res.errors:
             t.insert("end", f"\nNote: {e}")
-        t.configure(height=1 + len(res.errors), state="disabled")
+        t.configure(state="disabled")
+        self.root.after_idle(lambda: self.fit_lines(t))
 
     def add_link(self, t: tk.Text, text: str, where: str, tags: tuple = ()):
         """Text that opens the report at `where` when clicked."""
@@ -942,10 +1077,11 @@ class App:
         self.rows = {}
         self.show_finding()
         self.links = {}
-        for t in (self.l_detail, self.l_counts):
+        for t in (self.l_detail, self.l_counts, self.l_notice):
             t.configure(state="normal")
             t.delete("1.0", "end")
             t.configure(state="disabled")
+        self.l_notice.grid_remove()
 
     def idle(self, text: str):
         self.say(text)
@@ -955,7 +1091,7 @@ class App:
     def open_report(self):
         p = Path(self.s.get("last_report", ""))
         if p.exists():
-            webbrowser.open(p.as_uri())
+            open_url(p.as_uri())
         else:
             messagebox.showinfo(APP, "No report yet. Run an audit first.")
 
@@ -978,6 +1114,7 @@ class App:
                             f"Free and open source (MIT).\n{REPO}")
 
     def on_close(self):
+        self.remember_size()
         save_settings(self.collect())
         self.cancel.set()
         self.root.destroy()
@@ -1053,10 +1190,12 @@ def main(argv=None):
     if "--demo" in argv or "--selftest" in argv:
         os.environ.setdefault("DRIFTWATCH_HOME", str(Path(__import__("tempfile").mkdtemp(prefix="driftwatch-home-"))))
     root = tk.Tk()
-    # As big as it's useful, but never taller than the screen minus the taskbar (1366x768 laptops are common).
+    # As big as it's useful at this display scale (980x800 at 100%, half as big again at 150%), but never taller than
+    # the screen minus the taskbar and title bar (1366x768 laptops are common). App puts back the size you left it at.
+    k = screen_scale(root)
     sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
-    w, h = min(980, sw - 40), min(760, sh - 110)
-    root.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h - 60) // 2)}"
+    w, h = min(round(980 * k), sw - round(40 * k)), min(round(800 * k), sh - round(100 * k))
+    root.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h - round(60 * k)) // 2)}"
                   if "--screenshot" not in argv else f"{w}x{h}+8+8")
     app = App(root)
     if "--selftest" in argv:  # CI: the window builds and closes

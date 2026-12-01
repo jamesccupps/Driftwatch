@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.3 (2026-12-01)
+
+The window on a scaled display (125%, 150%), after using 1.3.2 on one:
+
+- **It opens at a size that fits.** The window, the list's columns and rows, and where text wraps were set in
+  pixels, so at 150% the window opened too small, the list was squeezed to a row or two, rows were cut off at the
+  bottom and columns too narrow. All of them now follow the display scale and the font: rows are as tall as the
+  text, Rank and When fit their text, and the list and the selected item's lines share the space evenly the first
+  time results show. The window never opens bigger than the screen, and it opens at the size you left it.
+- **The summary and the hints wrap** instead of being cut off on a narrow window, and **Find** moved up beside the
+  counts, so the filters fit on one line.
+- **It says where the full report is.** A line at the top of Results says the full report opened in your browser,
+  with a link to open it again; the status line says so too. Before, it only gave the report's file name.
+- **The browser comes to the front** when Driftwatch opens the report, a finding or a folder. Windows lets only
+  the program you're using bring a window forward, so a browser that was already running opened the report behind
+  Driftwatch; Driftwatch now hands that permission on just before it opens the page.
+
 ## 1.3.2 (2026-12-01)
 
 The window's results list, after using it on real logs:

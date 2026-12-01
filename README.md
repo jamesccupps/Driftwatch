@@ -152,7 +152,8 @@ On Windows, double-click `Driftwatch.cmd`. If Python isn't installed, it offers 
    finds them in `.claude\projects` in your user folder and says how many there are. To check your claude.ai chats,
    export them (claude.ai → **Settings → Privacy → Export data**), then pick the zip when the email arrives.
 2. **Run audit.** It shows progress and you can cancel. A large history (a million messages) takes a few minutes.
-3. **Results** opens when it's done: everything it found, most serious first. Click a column heading (rank, kind,
+3. **Results** opens when it's done: everything it found, most serious first. The line at the top says the full
+   report opened in your browser, with a link to open it again. Click a column heading (rank, kind,
    what, where, when) to sort by it; click again to reverse. Click one to see what happened around it. The counts at
    the top, and the refusals and flags, reasoning-only and plain-search counts under them, open those items in the
    full report in your browser. Double-click an item, or **Open in browser**, to open it there. **Copy resume

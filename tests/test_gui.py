@@ -54,6 +54,20 @@ def child(scenario: str, home: str) -> dict:
                "settings": (Path(home) / "settings.json").exists()}
         # the Results tab: a list, and the selected item's lines
         root.update()
+        # it says where the full report is, with a link to open it, in the window and on the status line
+        out["notice"] = app.l_notice.get("1.0", "end")
+        out["notice_shown"] = bool(app.l_notice.winfo_ismapped())
+        out["status"] = str(app.l_status.cget("text"))
+        # sized for the font, whatever the display scale: rows tall enough, short columns wide enough, the list
+        # given half the space rather than squeezed by the item's lines
+        from tkinter import font as tkfont, ttk
+        fnt = tkfont.nametofont("TkDefaultFont")
+        out["rowheight"] = int(ttk.Style().lookup("Treeview", "rowheight"))
+        out["linespace"] = fnt.metrics("linespace")
+        out["tier_fits"] = int(app.tree.column("tier", "width")) >= fnt.measure("Worth a look")
+        out["when_fits"] = int(app.tree.column("when", "width")) >= fnt.measure("2026-10-20 19:58")
+        out["sash"] = app.sash_placed
+        out["list_rows"] = app.tree.winfo_height() // max(1, out["rowheight"])
         out["rows"] = len(app.tree.get_children())
         first = app.tree.get_children()[0]
         app.tree.selection_set(first)
@@ -88,10 +102,14 @@ def child(scenario: str, home: str) -> dict:
     elif scenario == "save":
         app.lst.insert("end", "/somewhere/code")
         app.v_since.set("2026-10-01")
+        root.geometry(f"{app.u(820)}x{app.u(610)}")
+        root.update()
+        out = {"saved": True, "size": [root.winfo_width(), root.winfo_height()]}
         app.on_close()
-        out = {"saved": True}
     elif scenario == "load":
-        out = {"repos": list(app.lst.get(0, "end")), "since": app.v_since.get()}
+        root.update()
+        out = {"repos": list(app.lst.get(0, "end")), "since": app.v_since.get(),
+               "size": [root.winfo_width(), root.winfo_height()]}
         root.destroy()
     return out
 
@@ -141,12 +159,58 @@ class GuiTest(unittest.TestCase):
         self.assertEqual(out["after_dismiss"], out["high_before"] - 1)
         self.assertTrue(out["saved"])
         self.assertTrue(out["report_says"])
+        # 1.3.2 on a 150% screen: the report opened behind Chrome and nothing in the window said where it was
+        self.assertTrue(out["notice_shown"])
+        self.assertIn("full report", out["notice"])
+        self.assertIn("open it in your browser", out["notice"])
+        self.assertIn("", out["links"])  # the notice's link opens the whole report
+        self.assertIn("browser", out["status"])
+        # ...and rows were cut off, columns too narrow, the list squeezed to two rows
+        self.assertGreaterEqual(out["rowheight"], out["linespace"])
+        self.assertTrue(out["tier_fits"])
+        self.assertTrue(out["when_fits"])
+        self.assertTrue(out["sash"])
+        self.assertGreaterEqual(out["list_rows"], 3)
 
     def test_settings_survive_a_restart(self):
-        run_child("save", self.home.name)
+        saved = run_child("save", self.home.name)
         out = run_child("load", self.home.name)
         self.assertIn("/somewhere/code", out["repos"])
         self.assertEqual(out["since"], "2026-10-01")
+        self.assertEqual(out["size"], saved["size"])  # the window opens at the size you left it
+
+
+class ScaleTest(unittest.TestCase):
+    """Sizes in pixels follow the display scale; opening a page lets the browser come forward."""
+
+    def setUp(self):
+        try:
+            sys.path.insert(0, str(HERE.parent))
+            import driftwatch_gui
+        except ImportError:  # no tkinter in this Python
+            self.skipTest("no tkinter")
+        self.g = driftwatch_gui
+
+    def test_screen_scale(self):
+        class Fake:
+            def __init__(self, dpi):
+                self.dpi = dpi
+
+            def winfo_fpixels(self, _what):
+                return self.dpi
+        self.assertEqual(self.g.screen_scale(Fake(144.0)), 1.5)
+        self.assertEqual(self.g.screen_scale(Fake(120.0)), 1.25)
+        self.assertEqual(self.g.screen_scale(Fake(96.0)), 1.0)
+        self.assertEqual(self.g.screen_scale(Fake(72.0)), 1.0)  # macOS counts in points: never shrink
+
+    def test_open_url_opens_the_page(self):
+        opened, keep = [], self.g.webbrowser.open
+        self.g.webbrowser.open = lambda url, *a, **k: opened.append(url)
+        try:
+            self.g.open_url("file:///x/report.html")
+        finally:
+            self.g.webbrowser.open = keep
+        self.assertEqual(opened, ["file:///x/report.html"])
 
 
 if __name__ == "__main__":
