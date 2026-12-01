@@ -16,10 +16,10 @@ your Claude Code session logs and your claude.ai chat export, and flags:
 It also lists every refusal and safety flag, so you can see where the model stepped in. It runs on your computer.
 Nothing is uploaded.
 
-**Reviewed by other AI models.** Google's Gemini has read Driftwatch's code twice (1.3.0, then every change up to
-1.4.1), and another model read 1.1.0, each asked to look for what Claude, which writes it, might let slide. Every
-point they raised and what was done about it is in [REVIEW.md](https://github.com/jamesccupps/Driftwatch/blob/main/REVIEW.md#outside-reviews), with the
-latest review in full. These are reviews by AI models that the maintainer ran, not a security firm's audit.
+**Reviewed by other AI models.** Google's Gemini has read Driftwatch's code three times (1.3.0, every change up to
+1.4.1, and the fixes for that review), and another model read 1.1.0, each asked to look for what Claude, which
+writes it, might let slide. Every point they raised and what was done about it is in
+[REVIEW.md](https://github.com/jamesccupps/Driftwatch/blob/main/REVIEW.md#outside-reviews), with the latest reviews in full. These are reviews by AI models that the maintainer ran, not a security firm's audit.
 
 **[⬇ Download for Windows](https://github.com/jamesccupps/Driftwatch/releases/latest/download/Driftwatch-win64.zip)**
 (`Driftwatch-win64.zip`, Windows 10 or 11, nothing to install) ·
@@ -244,7 +244,7 @@ your code and conversations, so treat it like the logs it came from.
 Claude Opus 5.5, one of the models in question, wrote Driftwatch. Don't take that on trust. [REVIEW.md](https://github.com/jamesccupps/Driftwatch/blob/main/REVIEW.md)
 lists:
 
-- what three outside reviews by other AI models found, what was fixed, and the latest review's full text;
+- what four outside reviews by other AI models found, what was fixed, and the latest reviews' full text;
 - every judgement call that lowers the number of findings;
 - the gaps it knows about;
 - a prompt for having a different model review the code;

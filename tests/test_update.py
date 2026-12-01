@@ -286,6 +286,18 @@ class OneFileTest(unittest.TestCase):
         du.cleanup(self.lay)  # the failed one goes at the next start, like .old
         self.assertEqual([p.name for p in self.d.iterdir()], [du.EXE])
 
+    def test_a_new_program_thats_already_gone_is_swapped_back(self):
+        """An antivirus that quarantined the new Driftwatch.exe (why it wouldn't start) leaves nothing to move aside:
+        the old one still goes back (second outside review, 1.4.1)."""
+        rel, gh = a_release({du.EXE: b"new program"})
+        with mock.patch.object(du, "_open", gh), mock.patch.object(du, "signer", lambda p: ME), \
+                mock.patch.object(du, "ulog", lambda t: None):
+            exe, old = du.install_onefile(rel, self.lay)
+            exe.unlink()  # quarantined
+            du.undo_onefile(exe, old)
+        self.assertEqual(self.exe.read_bytes(), b"old program")
+        self.assertEqual([p.name for p in self.d.iterdir()], [du.EXE])
+
     def test_a_tampered_download_isnt_installed(self):
         rel, gh = a_release({du.EXE: b"new program"})
         gh.files[DL + du.EXE] = b"new progrAm"  # same size, different bytes

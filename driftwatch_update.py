@@ -582,11 +582,14 @@ def install_onefile(rel: Release, lay: Layout, progress: Progress | None = None,
 
 
 def undo_onefile(exe: Path, old: Path) -> None:
-    """Put the old Driftwatch.exe back after a swap whose new program wouldn't start."""
+    """Put the old Driftwatch.exe back after a swap whose new program wouldn't start. The new one may be gone already
+    (an antivirus quarantined it, the likeliest reason it wouldn't start): then there's nothing to move aside (second
+    outside review, 1.4.1)."""
     failed = exe.with_name(exe.name + ".failed")
-    if failed.exists():
-        _retry(lambda: _remove(failed), tries=8)
-    _retry(lambda: exe.rename(failed), tries=10)
+    if exe.exists():
+        if failed.exists():
+            _retry(lambda: _remove(failed), tries=8)
+        _retry(lambda: exe.rename(failed), tries=10)
     _retry(lambda: old.rename(exe), tries=10)
     ulog(f"update: the new {exe.name} wouldn't start; the old one is back")
 

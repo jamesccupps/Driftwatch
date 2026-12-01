@@ -1443,7 +1443,12 @@ def update_from_command_line(argv) -> int:
                 try:
                     du.spawn([exe, "--updated"], exe.parent)
                 except OSError as e:
-                    du.undo_onefile(exe, old)
+                    try:
+                        du.undo_onefile(exe, old)
+                    except OSError as e2:
+                        print(f"The new version wouldn't start ({e}), and the old one couldn't be put back ({e2}). "
+                              f"Rename {old.name} to {exe.name} in {exe.parent} to get it back.")
+                        return 1
                     print(f"The new version wouldn't start ({e}); the old one is back.")
                     return 1
         else:

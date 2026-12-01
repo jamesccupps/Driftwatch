@@ -64,6 +64,13 @@ def fence(text: str) -> str:
     return "`" * max(n, 5)
 
 
+def uncovered(changed: list[str], groups: list[list[str]] = DIFFS) -> list[str]:
+    """Changed paths no group in DIFFS covers. They get a section of their own, so nothing that changed is left out
+    (second outside review, 1.4.1: a new module or a change to pyproject.toml wouldn't have shown)."""
+    covers = [p.rstrip("/") for g in groups for p in g]
+    return sorted(c for c in changed if c and not any(c == p or c.startswith(p + "/") for p in covers))
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         print(__doc__)
@@ -89,6 +96,10 @@ def main(argv: list[str]) -> int:
         d = git("diff", f"{base}..HEAD", "--", *paths)
         if d.strip():
             sections.append((f"`git diff {base}..HEAD -- {' '.join(paths)}`", "", "diff", d))
+    rest = uncovered(git("diff", "--name-only", f"{base}..HEAD").splitlines())
+    if rest:
+        d = git("diff", f"{base}..HEAD", "--", *rest)
+        sections.append((f"`git diff {base}..HEAD` for everything else", ", ".join(f"`{r}`" for r in rest), "diff", d))
     stat = git("diff", "--stat", f"{base}..HEAD")
     parts += [f"- {title}" for title, *_ in sections] + ["", "Files changed:", "", "```", stat.rstrip(), "```", ""]
     for title, note, lang, text in sections:

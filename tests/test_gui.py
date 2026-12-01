@@ -249,6 +249,50 @@ class GuiTest(unittest.TestCase):
         self.assertEqual(out["size"], saved["size"])  # the window opens at the size you left it
 
 
+class CommandLineUpdateTest(unittest.TestCase):
+    """Driftwatch.exe --update when the new program won't start: the old one goes back, or it says how to put it back
+    (second outside review, 1.4.1)."""
+
+    def setUp(self):
+        try:
+            sys.path.insert(0, str(HERE.parent))
+            import driftwatch_gui
+        except ImportError:  # no tkinter in this Python
+            self.skipTest("no tkinter")
+        self.g = driftwatch_gui
+
+    def run_update(self, undo):
+        import contextlib
+        import io
+        from types import SimpleNamespace
+        from unittest import mock
+        du = self.g.du
+        exe = Path(tempfile.gettempdir()) / "dw-test" / du.EXE
+        rel = SimpleNamespace(newer=True, version="9.9.9", page="https://example.invalid")
+
+        def no_start(*a, **k):
+            raise OSError("blocked")
+        out = io.StringIO()
+        with mock.patch.multiple(du, layout=lambda: du.Layout("onefile", exe, exe.parent), check=lambda: rel,
+                                 current_version=lambda: "1.0.0", can_install=lambda lay: True,
+                                 install_onefile=lambda rel, lay, progress=None: (exe, exe.with_name(du.EXE + ".old")),
+                                 spawn=no_start, undo_onefile=undo), contextlib.redirect_stdout(out):
+            code = self.g.update_from_command_line(["--update"])
+        return code, out.getvalue()
+
+    def test_put_back(self):
+        code, out = self.run_update(lambda exe, old: None)
+        self.assertEqual(code, 1)
+        self.assertIn("the old one is back", out)
+
+    def test_couldnt_put_back(self):
+        def stuck(exe, old):
+            raise OSError("in use")
+        code, out = self.run_update(stuck)
+        self.assertEqual(code, 1)
+        self.assertIn("Rename Driftwatch.exe.old to Driftwatch.exe", out)
+
+
 class ScaleTest(unittest.TestCase):
     """Sizes in pixels follow the display scale; opening a page lets the browser come forward."""
 

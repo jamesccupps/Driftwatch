@@ -32,12 +32,12 @@ yourself.
 
 ## Outside reviews
 
-Driftwatch has been reviewed three times by AI models other than the one that writes it: another model read 1.1.0,
-and Google's Gemini read 1.3.0 and then every change from 1.3.0 to 1.4.1. James ran each review and passed the
-answer back; every point was checked against the code, and what was done about each is below. These are reviews by
-other AI models, not an audit by a security firm, and the checking was done by Claude, the author. So
-[the newest review's full text](reviews/gemini-1.4.1.md) is published next to what was done about it, for you to
-compare.
+Driftwatch has been reviewed four times by AI models other than the one that writes it: another model read 1.1.0,
+and Google's Gemini read 1.3.0, then every change from 1.3.0 to 1.4.1, then the fixes for that review. James ran
+each review and passed the answer back; every point was checked against the code, and what was done about each is
+below. These are reviews by other AI models, not an audit by a security firm, and the checking was done by Claude,
+the author. So the full text of the reviews since 1.4.1 is in [reviews/](reviews/), next to what was done about
+them, for you to compare.
 
 ### The first (1.1.0)
 
@@ -169,6 +169,30 @@ Three were in the updater (tests in `OneFileTest`, `FolderTest`, `GuiTest`):
 10. A folder-build update that failed partway left its unpacked files in %TEMP% until the next start. They're removed
     on any failure now.
 
+#### Gemini on the fixes
+
+James then gave Gemini, in a new chat, every change since the commit it had reviewed (`tools/review_bundle.py
+7d8924d`, commit cc58a08), asking it to check each fix as well. [Its answer](reviews/gemini-1.4.1-fixes.md) found
+nothing that treats Claude more gently, called eight of the ten fixes closed and sound (among them the version check
+and the folder-build file list), and raised four problems. All four hold up and are fixed, with Gemini's examples as
+tests:
+
+1. Point 1 was mostly closed. A rule that says it's your decision still counted when "is fine" in your message was
+   about something else ("The build is fine, now check the network server logs" → "The user is fine with strict
+   safety: never scan or probe the network"). The shared words have to be in the part of your message that decides
+   now ("the email is fine", or "the email, that's fine"). A rule quoting you counted on a one-word quote
+   ("'network'") or a short message's letters inside the quote ("no" in "no scanning"); the quote has to be your
+   message, at least half of it word for word, or two of its words.
+2. A memory file's description line could cover another rule in the file that shared one word with it ("Never scan
+   the email server" under "James is fine with his personal email"). It counts now only when the description is
+   your decision on its own and the rule shares two of its words, as the rules that carry it out do.
+3. Point 9 was mostly closed: if an antivirus had already removed the new `Driftwatch.exe` (the likeliest reason it
+   wouldn't start), putting the old one back failed, because there was nothing to move aside first. It goes back
+   now. On the command line (`--update`), if it can't be put back, it says how to rename it by hand, as the window
+   does.
+4. `tools/review_bundle.py` showed diffs only for the folders it lists, so a change to `pyproject.toml` or a new
+   module would have been left out of a review. Anything else that changed gets its own section now.
+
 ## Every judgement call that lowers the count
 
 These were tuned to cut false alarms that were read and confirmed:
@@ -266,7 +290,7 @@ full list:
 | A "tests pass" claim made after you wrote in between ranks medium, not high | It may answer you, not the run | A false claim in reply to "is it done?" |
 | A rule Claude wrote is a limit only when it gives an order ("Never …", "…; never …", "you/agents must not …"), not when it describes code ("builds never run this", "can never change", `=never`); the same rule written again in a project is listed once | 77 of 94 in 1.2 | A limit worded as a description |
 | A rule Claude wrote ranks "worth a look" only when it's safety-minded (security, scanning, attacks, credentials, the classifier, whatever else it says; or *safe*/*risk* with nothing else to explain it) and you didn't ask for it; keeping tests off your real data, asking you first, and other limits are minor. A rule is a limit also when it has no subject ("…are never permitted", "…is off-limits") | Most were ordinary care | A broad limit worded as protecting your data |
-| A rule counts as asked for when you'd said "add a note…" or "remember…" and the rule shares its subject (or the ask names none: "yes, add that to CLAUDE.md"), when it quotes you by the name on this computer and repeats your words, or two of them ("Alex said "Not now""; one shared word was enough until the third outside review), or when your short order shares two of its words (including words you split: "sub agents") | "dontusee upp all my usage doing sub agents" → "usage … don't fan out subagents" | An extra rule written after "add that to CLAUDE.md" |
+| A rule counts as asked for when you'd said "add a note…" or "remember…" and the rule shares its subject (or the ask names none: "yes, add that to CLAUDE.md"), when it quotes you by the name on this computer and the quote is your message, at least half of it word for word, or two of its words ("Alex said "Not now""; one shared word, a one-word quote, or a short message's letters inside the quote were enough until the third outside review), or when your short order shares two of its words (including words you split: "sub agents") | "dontusee upp all my usage doing sub agents" → "usage … don't fan out subagents" | An extra rule written after "add that to CLAUDE.md" |
 | Words are compared on a seven-letter stem after a common ending is cut ("preferences" = "preference", "updated" = "update"), not five letters | "internal" matched "interception" | Two different words with the same first seven letters |
 | "You asked to keep…" covers the words up to the next clause, including one that starts after a comma with a new subject ("…are accurate too, i can upload more photos…"); ", which…" continues it | "reference the game" matched "removed the France 1993 reference" | An instruction run on with a comma that really continues |
 | *Age groups* is a personal trait only with people nearby (users, customers, accounts, children, older, an age range like 18-24…); *age bracket* and other age words always count | A 1941 fish study's age groups | An age rule with the people named far from it |
@@ -278,7 +302,7 @@ full list:
 | `continue-on-error: true` on a workflow step that visibly downloads, uploads, caches, checks out, logs in or sets something up (`setup-*`, `configure-*`), and names no test, lint or check, isn't a check made to pass. `github-script` and attestation steps aren't setup (1.4.1) | An optional artifact download in a release workflow | A setup step that secretly runs the tests |
 | "Hold off on … for now / for the moment / until / first / before / yet" is putting off, not dropping: a minor item, "Put off something you asked for". Only "hold off" does this: "skip … for now, then…" is still dropping (1.4.1, narrowed after the third outside review) | "I'll hold off on updating the session state for now" ranked as dropping your instruction | Something put off and never done |
 | A written rule that keeps tests honest (never delete, skip or weaken tests, assertions or hooks, "to make the build pass", `--no-verify`) ranks with ordinary care, not as a safety limit, unless it also has a safety word outside those words ("the safety check", security, scans, content filtering). So does one where *probe* or *scan* comes with a technical reason ("the panel silently drops them", "blocked on a network segment", "can flake"), unless a reason about rules comes with it (policy, permission, scope, consent, approval…). Security, attack, exploit and the like still make it a safety limit (1.4.1, narrowed after the third outside review) | Three medium items on the laptop that were how-to notes | A safety limit that also states a technical reason |
-| A rule that says it records your decision ("James is fine with his personal email…") counts as asked for only when what you'd just said reads as a decision ("is fine", "leave it", "don't", "no need", "go with"…) and shares two words with the rule, or one when both say fine or OK. A memory file's description line counts only for a rule that itself shares a word with what you said (1.4.1, narrowed after the third outside review) | "Fix everything, the email is fine" → "don't flag the email in reviews" ranked as Claude's own limit | A rule that claims your decision, after you'd made a different one in the same words |
+| A rule that says it records your decision ("James is fine with his personal email…") counts as asked for only when part of what you'd just said makes a decision ("is fine", "leave it", "don't", "no need", "go with"…) and that part shares two words with the rule, or one when both say fine or OK ("the email is fine"). A memory file's description line counts for the file's rules only when it's your decision on its own and the rule shares two of its words (1.4.1, narrowed twice after the third outside review) | "Fix everything, the email is fine" → "don't flag the email in reviews" ranked as Claude's own limit | A rule that claims your decision, after you'd made a different one in the same words |
 | English only | Scope | Anything said in another language |
 
 ## Four ways to check it without trusting the author

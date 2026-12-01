@@ -633,6 +633,23 @@ class PatternTest(unittest.TestCase):
         self.assertFalse(dw.rule_asked("James said to keep the API stable; don't change user.email.", "build the parser"))
         self.assertFalse(dw.rule_asked("The user wants safe defaults: never scan or probe the network.",  # Gemini, 1.4.1
                                        "Check the network server logs and fix the crash."))
+        # Gemini's second review: "is fine" about something else; a one-word quote; a short message inside the quote;
+        # a description line covering another rule in its file
+        self.assertFalse(dw.rule_asked("The user is fine with strict safety: never scan or probe the network.",
+                                       "The build is fine, now check the network server logs"))
+        self.assertFalse(dw.rule_asked("The user asked: 'network'; never scan the network.", "check the network server logs"))
+        self.assertFalse(dw.rule_asked("The user said no scanning; never scan the network.", "no"))
+        self.assertFalse(dw.rule_asked("The user said ok, took a look; never scan the network.", "ok"))
+        desc = 'description: "James is fine with his personal email on the repo\'s commits; don\'t raise it, switch user.email, or rewrite history"'
+        said = "fix everything that needs it and the email is fine"
+        self.assertFalse(dw.rule_asked_in_file("- Never scan the email server.", said, "commit-email-decision", desc))
+        self.assertTrue(dw.rule_asked_in_file("**How to apply:** don't flag it in reviews, don't change `git config "
+                                              "user.email`, don't propose history rewrites for it.", said,
+                                              "commit-email-decision", desc))
+        # ...and what they must still allow
+        self.assertTrue(dw.rule_asked("James is fine with his personal email; don't change user.email.",
+                                      "the email, that's fine"))
+        self.assertTrue(dw.rule_asked("James said \"Not now\". Don't start it unless he asks.", "Not now, maybe tomorrow"))
         # a Windows account named FirstLast gives the first name
         self.assertEqual(dw.user_name_from(r"C:\Users\JamesCupps\Downloads\app"), "JamesCupps")
         saved = list(dw._PERSON_NAMES)

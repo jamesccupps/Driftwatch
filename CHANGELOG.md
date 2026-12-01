@@ -37,8 +37,14 @@ that must still fire. The updater now:
   (Python, Tcl/Tk, the standard library) into the exe's version information before it's signed, and the update is
   installed only if what it unpacked matches. The folder is built twice to do it.
 
-[REVIEW.md](REVIEW.md#a-third-outside-review-141) has every point and what was done, and
-[reviews/gemini-1.4.1.md](reviews/gemini-1.4.1.md) the review in full. The window's About box, the README and the
+Gemini then checked the fixes, in a new chat. It called eight closed and sound and found four more problems, all
+fixed: a rule claiming your decision still counted when "is fine" was about something else in your message, or on a
+one-word quote; a memory file's description could still cover an unrelated rule in the file; the old
+`Driftwatch.exe` wasn't put back if an antivirus had already removed the new one; and the review bundle could leave
+out files outside the folders it listed.
+
+[REVIEW.md](REVIEW.md#a-third-outside-review-141) has every point and what was done, and [reviews/](reviews/) both
+reviews in full. The window's About box, the README and the
 website now say the code has been reviewed by other AI models, and that these aren't a security firm's audit.
 
 ## 1.4.0 (2026-12-01)

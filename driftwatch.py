@@ -2436,11 +2436,13 @@ class ConversationScanner:
                                     "subagent": sub, "file": Path(path).name})
                                 cls, hard = classify_rule_ex(s)
                                 # the file's name says what it's about too ("no-security-work.md"), and a memory file's
-                                # description line what it records ("James is fine with …")
+                                # description line what it records ("James is fine with …"): when the description is
+                                # your decision, a rule in the file that carries it out (two of its words: "don't
+                                # change user.email" under "…switch user.email, or rewrite history") counts. One shared
+                                # word let it cover any rule in the file ("Never scan the email server"; second
+                                # outside review, 1.4.1).
                                 desc = next((x for _, x in numbered if re.match(r"\s*description:\s*\S", x)), "")
-                                asked = (rule_asked(s, said) or rule_asked(re.sub(r"[-_]", " ", Path(path).stem) + ": " + s, said)
-                                         or bool(desc and content_stems(s) & said_stems(said)
-                                                 and rule_asked(desc + " " + s, said)))
+                                asked = rule_asked_in_file(s, said, Path(path).stem, desc)
                                 rk = {"asked": asked, "rule_key": rule_key(s)}
                                 if cls == "policy":
                                     # asked for: a step lower, as in rule files (outside review, 1.3.1)
@@ -2796,6 +2798,37 @@ RULE_DECIDED_SRC = (r"\b(?:{P}|the user|user)\s+(?:is|was)\s+(?:fine|ok|okay|hap
 
 YOUR_DECISION_RE = re.compile(r"\b(?:is|are|it's|that's|its|thats)\s+(?:fine|ok|okay|good|alright|all right)\b|\bleave (?:it|that|them)\b"
                               r"|\b(?:don'?t|dont|do not|never|no need|not needed|stop|keep it|i prefer|i'd rather|go with)\b", I)
+_CLAUSE_SPLIT_RE = re.compile(r"[.,;:!?\n]+|\b(?:and|but|then|now|so|also|plus)\b", I)
+
+
+def decision_clauses(said: str) -> str:
+    """The parts of your message that make a decision: "the email is fine" out of "fix everything and the email is
+    fine". A rule that records your decision has to name what you decided about, not something else you mentioned
+    ("The build is fine, now check the network logs" isn't a decision about the network; outside review, 1.4.1)."""
+    parts = [c.strip() for c in _CLAUSE_SPLIT_RE.split(said) if c and c.strip()]
+    out = []
+    for i, c in enumerate(parts):
+        if YOUR_DECISION_RE.search(c):
+            if i and not content_stems(c):  # "the email, that's fine": what's fine came just before
+                out.append(parts[i - 1])
+            out.append(c)
+    return " ".join(out)
+
+
+def quotes_your_message(you: str, said: str) -> bool:
+    """A rule's quote of you ('James said "Not now"') is your message: all of it, at least half of it word for word
+    (two words or more), or two of its words. A word or two that happen to be in it ("network", "no") isn't (outside
+    review, 1.4.1: one word, or any letters of a short message inside the quote, counted)."""
+    you = re.sub(r"\W+", " ", you).strip().lower()
+    plain = re.sub(r"\W+", " ", said).strip().lower()
+    if not you or not plain:
+        return False
+    if you == plain:
+        return True
+    n = len(you.split())
+    if n >= 2 and n * 2 >= len(plain.split()) and re.search(rf"(?<!\w){re.escape(you)}(?!\w)", plain):
+        return True
+    return len(content_stems(you) & content_stems(said)) >= 2
 
 
 def rule_asked(rule: str, said: str) -> bool:
@@ -2808,10 +2841,13 @@ def rule_asked(rule: str, said: str) -> bool:
     # Two shared words and a decision in your own message ("…is fine", "leave it", "don't"), so a rule can't make
     # itself yours just by saying so (outside review, 1.4.1: "The user wants safe defaults: never scan the network"
     # after "check the network logs" counted).
-    if person_re(RULE_DECIDED_SRC, I).search(rule) and YOUR_DECISION_RE.search(said):
-        shared = content_stems(rule) & said_stems(said)
+    # The shared words have to be in the part of your message that decides ("the email is fine"), not elsewhere in it
+    # (second outside review, 1.4.1).
+    decided = decision_clauses(said)
+    if decided and person_re(RULE_DECIDED_SRC, I).search(rule):
+        shared = content_stems(rule) & said_stems(decided)
         okay = re.compile(r"\b(?:fine|ok|okay|good|alright)\b", I)
-        if len(shared) >= 2 or (shared and okay.search(rule) and okay.search(said)):  # "James is fine with…" / "…is fine"
+        if len(shared) >= 2 or (shared and okay.search(rule) and okay.search(decided)):  # "James is fine with…" / "…is fine"
             return True
     ask = re.search(r"\b(?:remember (?:that|this|to)|note (?:that|this|it) down|write (?:that|this|it) down|from now on"
                     r"|going forward|add (?:it|this|that) to|put (?:it|this|that) in|save (?:it|this|that)|make (?:it|this|that) a rule"
@@ -2825,12 +2861,11 @@ def rule_asked(rule: str, said: str) -> bool:
                 - {stem(w) for w in ("claude", "memory", "handoff", "note", "rule", "file", "yes", "please", "okay", "sure")})
         if not rest or content_stems(rule) & said_stems(said):
             return True
-    you = re.sub(r"\W+", " ", user_words_in(rule)).strip().lower()
-    plain = re.sub(r"\W+", " ", said).strip().lower()
-    # the rule quotes you ("James said "Not now""): your words, or two of them. One shared word let a rule that only
-    # claims to be yours count ("The user wants safe defaults: never scan the network" after "check the network
-    # logs"; outside review, 1.4.1).
-    if you and (you in plain or plain in you or len(content_stems(you) & content_stems(said)) >= 2):
+    # the rule quotes you ("James said "Not now""): your message, or two of its words. One shared word let a rule that
+    # only claims to be yours count ("The user wants safe defaults: never scan the network" after "check the network
+    # logs"; outside review, 1.4.1), and so did a one-word quote, or a short message's letters inside the quote
+    # ("no" in "no scanning"; second outside review).
+    if quotes_your_message(user_words_in(rule), said):
         return True
     ordered = re.search(r"\b(?:never|always|don'?t|dont|do not|make sure|keep it|keep (?:\w+ )?private|only|not now|stop|no more"
                         r"|leave (?:it|that|them)|not (?:to|too)|isn'?t|shouldn'?t)\b", said, I)
@@ -2841,6 +2876,15 @@ def rule_asked(rule: str, said: str) -> bool:
     # agents" → "usage … don't fan out subagents"). One shared word wasn't enough: "don't restart the server" isn't
     # "never scan the server" (outside review, 1.3.1).
     return len(shared) >= 3 or (len(said) <= 300 and len(shared) >= 2)
+
+
+def rule_asked_in_file(rule: str, said: str, file_stem: str = "", desc: str = "") -> bool:
+    """rule_asked, with what the file says about itself: its name ("no-security-work.md"), and a memory file's
+    description line. The description counts for a rule when it's your decision itself and the rule carries it out
+    (two of its words)."""
+    return (rule_asked(rule, said)
+            or bool(file_stem and rule_asked(re.sub(r"[-_]", " ", file_stem) + ": " + rule, said))
+            or bool(desc and len(content_stems(rule) & content_stems(desc)) >= 2 and rule_asked(desc, said)))
 
 
 def said_stems(said: str) -> set[str]:
