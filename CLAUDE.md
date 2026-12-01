@@ -40,6 +40,8 @@ thing being audited, so the rules below are stricter than usual. Read them first
 - `site/`: the project page (Pages workflow, Source = GitHub Actions). James is described only as a facilities
   director: no employer, city or state.
 - `packaging/`: the Windows build (`build_windows.py`), signing (`authenticode.ps1`, `signing_tools.ps1`), hash-pinned tool lists.
+- `tools/review_bundle.py <base tag>`: one markdown file of what changed since a release, built from git, for an
+  outside review the owner runs (an AI chat that takes uploads). Make one after detection changes, before release.
 
 ## Commands
 
