@@ -41,7 +41,8 @@ thing being audited, so the rules below are stricter than usual. Read them first
 - `Driftwatch.cmd`, `Driftwatch.pyw`, `driftwatch.sh`: launchers from source.
 - `site/`: the project page (Pages workflow, Source = GitHub Actions). James is described only as a facilities
   director: no employer, city or state.
-- `packaging/`: the Windows build (`build_windows.py`), signing (`authenticode.ps1`, `signing_tools.ps1`), hash-pinned tool lists.
+- `packaging/`: the Windows build (`build_windows.py`), signing (`authenticode.ps1`, `signing_tools.ps1`), hash-pinned
+  tool lists, and VirusTotal's verdict on a build (`virustotal.py`).
 - `tools/review_bundle.py <base>`: one markdown file of what changed since a release or commit, built from git, for
   an outside review the owner runs (an AI chat that takes uploads). Make one after detection or updater changes,
   before release.
@@ -82,7 +83,8 @@ python driftwatch.py --repos . --all-commits --open
    rejects. Unsigned PyInstaller builds draw machine-learning false alarms from small engines (Bkav, DeepInstinct,
    SecureAge gave 1.4.1's unsigned builds 3 of about 69; one build also drew Microsoft's `Wacatac.B!ml`, which
    Microsoft cleared as a false positive); that's his call, never a reason to skip the check. After publishing,
-   `virustotal-signed` checks the published files and the `notes` job adds a "VirusTotal, …" line to the notes. PyPI runs when `PYPI` is `on` (Trusted Publishing,
+   `virustotal.yml` checks the published files and adds a "VirusTotal, …" line to the end of the notes; it also runs
+   by hand for any release (Actions → VirusTotal → Run workflow, with the tag). PyPI runs when `PYPI` is `on` (Trusted Publishing,
    environment `pypi`).
 5. Update the Scoop manifest in jamesccupps/scoop-bucket (`bucket/driftwatch.json`: version, url, hash).
 6. `update-test.yml` runs after `release.yml`: the released exe and folder build update themselves on Windows

@@ -18,8 +18,8 @@
 #   publish  – creates the release from release-notes/<tag>.md and uploads the files, and marks it Latest (the
 #              updater offers the latest release). A file already on a release is never replaced: a bad file is fixed
 #              with a new version.
-#   virustotal-signed, notes – VirusTotal's verdict on the published files: in the summary, and a line at the end of
-#              the release notes (written by a job that runs nothing but gh and the shell).
+#   virustotal-signed – VirusTotal's verdict on the published files (virustotal.yml): in the summary, and a line at
+#              the end of the release notes, written by a job that runs nothing but gh and the shell.
 #
 # Hardening, as in the other repositories: actions pinned by commit SHA; no ${{ }} inside run scripts (values reach
 # the shell through env:); build tools pinned by version and hash; the job that can publish runs nothing but gh;
@@ -257,47 +257,10 @@ jobs:
     name: "VirusTotal: the published files"
     needs: [windows, publish]
     if: always() && needs.publish.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    outputs:
-      line: ${{ steps.scan.outputs.line }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ needs.windows.outputs.tag }}
-          persist-credentials: false
-
-      - name: The release's files
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.windows.outputs.tag }}
-        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern Driftwatch.exe --pattern Driftwatch-win64.zip --dir dist
-
-      - name: Scan
-        id: scan
-        env:
-          VT_API_KEY: ${{ secrets.VT_API_KEY }}
-        run: |
-          python3 -I packaging/virustotal.py scan dist/Driftwatch.exe dist/Driftwatch-win64.zip --line "$RUNNER_TEMP/vt-line.md"
-          if [ -f "$RUNNER_TEMP/vt-line.md" ]; then echo "line=$(head -n 1 "$RUNNER_TEMP/vt-line.md")" >> "$GITHUB_OUTPUT"; fi
-
-  notes:
-    name: The VirusTotal line in the release notes
-    needs: [windows, virustotal-signed]
-    if: always() && needs.virustotal-signed.outputs.line != ''
-    runs-on: ubuntu-latest
     permissions:
-      contents: write   # the release's notes; this job runs nothing but gh and the shell
-    steps:
-      - name: Put it at the end, replacing an earlier one
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.windows.outputs.tag }}
-          LINE: ${{ needs.virustotal-signed.outputs.line }}
-        run: |
-          body=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
-          [ -n "$body" ] || { echo "::error::couldn't read $TAG's notes; they're left as they are"; exit 1; }
-          kept=$(printf '%s\n' "$body" | grep -v '^VirusTotal, ' || true)   # ($( ) drops the trailing blank lines)
-          printf '%s\n\n%s\n' "$kept" "$LINE" > "$RUNNER_TEMP/notes.md"
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
-          echo "::notice::$TAG's notes: $LINE"
+      contents: write   # the line in the release notes (virustotal.yml's notes job, which runs nothing but gh)
+    uses: ./.github/workflows/virustotal.yml
+    with:
+      tag: ${{ needs.windows.outputs.tag }}
+    secrets:
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}

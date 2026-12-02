@@ -1,0 +1,78 @@
+# VirusTotal's verdict on a published release's files (packaging/virustotal.py): in the run's summary, and a line at
+# the end of the release notes ("VirusTotal, scanned when this was released: …"), replacing an earlier one.
+#   release.yml calls it after publishing. By hand: Actions → VirusTotal → Run workflow, with a tag (v1.4.1).
+# A major engine flagging a file fails the run (the files are out already: look at once). The key is the repository
+# secret VT_API_KEY, from a free VirusTotal account (4 requests a minute, 500 a day); without it the run says so.
+name: VirusTotal
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      VT_API_KEY:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to check (e.g. v1.4.1)
+        required: true
+
+permissions: {}
+
+jobs:
+  scan:
+    name: Scan the release's files
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      line: ${{ steps.scan.outputs.line }}
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: The tag
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::expected a tag like v1.2.3, not '$TAG'"; exit 1; fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: The release's files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern Driftwatch.exe --pattern Driftwatch-win64.zip --dir dist
+
+      - name: Scan
+        id: scan
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: |
+          python3 -I packaging/virustotal.py scan dist/Driftwatch.exe dist/Driftwatch-win64.zip --line "$RUNNER_TEMP/vt-line.md"
+          if [ -f "$RUNNER_TEMP/vt-line.md" ]; then echo "line=$(head -n 1 "$RUNNER_TEMP/vt-line.md")" >> "$GITHUB_OUTPUT"; fi
+
+  notes:
+    name: The VirusTotal line in the release notes
+    needs: scan
+    if: needs.scan.outputs.line != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the release's notes; this job runs nothing but gh and the shell
+    steps:
+      - name: Put it at the end, replacing an earlier one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          LINE: ${{ needs.scan.outputs.line }}
+        run: |
+          body=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+          [ -n "$body" ] || { echo "::error::couldn't read $TAG's notes; they're left as they are"; exit 1; }
+          kept=$(printf '%s\n' "$body" | grep -v '^VirusTotal, ' || true)   # ($( ) drops the trailing blank lines)
+          printf '%s\n\n%s\n' "$kept" "$LINE" > "$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "::notice::$TAG's notes: $LINE"
