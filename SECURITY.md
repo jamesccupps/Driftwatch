@@ -24,6 +24,13 @@ Expect an answer within a few days.
   ([REVIEW.md](REVIEW.md#a-third-outside-review-141)).
 - Reports contain excerpts of your code and conversations. Treat them like the logs they came from.
 
+## Releases
+
+The Windows downloads are built on GitHub Actions and signed by James Cupps through Azure Artifact Signing. Before a
+release is signed, its unsigned build is sent to VirusTotal (the program only, never anything of yours): a major engine
+flagging it stops the release, and the owner reads the verdict before approving the signing. The published files are
+checked again, and the result is the last line of the release notes.
+
 ## Outside reviews
 
 Other AI models review the code: Google's Gemini read 1.3.0 in full and reviews every change since before it's

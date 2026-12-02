@@ -4,15 +4,22 @@
 #   windows  – tests, then PyInstaller with a bootloader compiled from source: Driftwatch.exe (one file, no console),
 #              Driftwatch-win64.zip (a one-folder build, which doesn't unpack itself to a temp folder), SHA256SUMS.txt;
 #              both are run: their window opens and closes, and the exe's --cli audits this repository.
+#   virustotal – VirusTotal's verdict on the unsigned build (packaging/virustotal.py, the repository secret VT_API_KEY):
+#              in the run's summary, so the owner reads it there before approving the signing. A major engine
+#              (Microsoft's, ESET's, Kaspersky's...) flagging a file fails this job, and then nothing is signed or
+#              published. Without the key it says so and passes; the approval still waits.
 #   sign     – Authenticode as James Cupps through Azure Artifact Signing, the same account and profile as Slate,
 #              NoteForge and PingerPlot. Runs only when the repository variable SIGNING is "on": Azure accepts
 #              GitHub's OIDC token only from a repository it has a federated credential for (subject
 #              repo:jamesccupps@148652101/Driftwatch@1476832333:environment:release), and the AZURE_* secrets name
 #              the app registration ("Slate signing"). The release environment allows only v* tags and waits for
-#              the owner's approval, so he can check this run's unsigned build (the driftwatch-windows-<tag>
-#              artifact) on VirusTotal before anything is signed with his name.
-#   publish  – creates the release from release-notes/<tag>.md and uploads the files. A file already on a release is
-#              never replaced: a bad file is fixed with a new version.
+#              the owner's approval, after the virustotal job's verdict on this run's unsigned build, so nothing is
+#              signed with his name before he's read it.
+#   publish  – creates the release from release-notes/<tag>.md and uploads the files, and marks it Latest (the
+#              updater offers the latest release). A file already on a release is never replaced: a bad file is fixed
+#              with a new version.
+#   virustotal-signed, notes – VirusTotal's verdict on the published files: in the summary, and a line at the end of
+#              the release notes (written by a job that runs nothing but gh and the shell).
 #
 # Hardening, as in the other repositories: actions pinned by commit SHA; no ${{ }} inside run scripts (values reach
 # the shell through env:); build tools pinned by version and hash; the job that can publish runs nothing but gh;
@@ -92,10 +99,31 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
+  virustotal:
+    name: "VirusTotal: the build before signing"
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.windows.outputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: driftwatch-windows-${{ needs.windows.outputs.tag }}
+          path: dist
+
+      - name: Scan
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: python3 -I packaging/virustotal.py scan dist/Driftwatch.exe dist/Driftwatch-win64.zip
+
   sign:
     name: Sign the program
-    needs: windows
-    if: vars.SIGNING == 'on'
+    needs: [windows, virustotal]
+    if: vars.SIGNING == 'on' && needs.virustotal.result == 'success'
     runs-on: windows-latest
     environment: release
     permissions:
@@ -166,8 +194,11 @@ jobs:
 
   publish:
     name: Attach to the release
-    needs: [windows, sign]
-    if: always() && needs.windows.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped')
+    needs: [windows, virustotal, sign]
+    # (not when VirusTotal stopped the signing: sign is skipped then too, and nothing unsigned goes out instead)
+    if: >-
+      always() && needs.windows.result == 'success' && needs.virustotal.result == 'success'
+      && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && vars.SIGNING != 'on'))
     runs-on: ubuntu-latest
     permissions:
       contents: write   # creating a release and uploading its assets
@@ -219,3 +250,54 @@ jobs:
             fi
           done
           for f in "${todo[@]}"; do gh release upload "$TAG" "$f"; done
+          # The updater offers GitHub's latest release: a release made in the browser can come out labelled None.
+          gh release edit "$TAG" --latest
+
+  virustotal-signed:
+    name: "VirusTotal: the published files"
+    needs: [windows, publish]
+    if: always() && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      line: ${{ steps.scan.outputs.line }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.windows.outputs.tag }}
+          persist-credentials: false
+
+      - name: The release's files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.windows.outputs.tag }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern Driftwatch.exe --pattern Driftwatch-win64.zip --dir dist
+
+      - name: Scan
+        id: scan
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: |
+          python3 -I packaging/virustotal.py scan dist/Driftwatch.exe dist/Driftwatch-win64.zip --line "$RUNNER_TEMP/vt-line.md"
+          if [ -f "$RUNNER_TEMP/vt-line.md" ]; then echo "line=$(head -n 1 "$RUNNER_TEMP/vt-line.md")" >> "$GITHUB_OUTPUT"; fi
+
+  notes:
+    name: The VirusTotal line in the release notes
+    needs: [windows, virustotal-signed]
+    if: always() && needs.virustotal-signed.outputs.line != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the release's notes; this job runs nothing but gh and the shell
+    steps:
+      - name: Put it at the end, replacing an earlier one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.windows.outputs.tag }}
+          LINE: ${{ needs.virustotal-signed.outputs.line }}
+        run: |
+          body=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+          [ -n "$body" ] || { echo "::error::couldn't read $TAG's notes; they're left as they are"; exit 1; }
+          kept=$(printf '%s\n' "$body" | grep -v '^VirusTotal, ' || true)   # ($( ) drops the trailing blank lines)
+          printf '%s\n\n%s\n' "$kept" "$LINE" > "$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "::notice::$TAG's notes: $LINE"

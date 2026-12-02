@@ -74,11 +74,15 @@ python driftwatch.py --repos . --all-commits --open
    environment allows only `v*` tags and holds the `AZURE_*` secrets (IDs, not passwords).
    `packaging/signing_tools.ps1` installs the ArtifactSigning module and the packages it signs with, each pinned by
    SHA-256; a new module version means new hashes, checked against what the PowerShell Gallery and nuget.org
-   publish. The owner doesn't want a file antivirus flags tied to his signature, so the `release` environment needs
-   his approval (required reviewer, since 2026-12-01): the sign job waits while he checks the exact unsigned build
-   (the `driftwatch-windows-vX.Y.Z` artifact of that run) on VirusTotal, then approves or rejects it. Unsigned
-   PyInstaller builds draw machine-learning false alarms (Bkav, DeepInstinct, SecureAge gave the unsigned 1.4.1 test
-   build 3/68 while the signed 1.4.0 was 0/60); that's his call, never a reason to skip the check. PyPI runs when `PYPI` is `on` (Trusted Publishing,
+   publish. The owner doesn't want a file antivirus flags tied to his signature. Before signing, the `virustotal`
+   job sends that run's unsigned exe and zip to VirusTotal (`packaging/virustotal.py`, from HW-Blackbox; repository
+   secret `VT_API_KEY`) and puts the verdict in the run's summary; a major engine (its `MAJOR` list: Microsoft, ESET,
+   Kaspersky, Bitdefender…) flagging a file fails the job, and then nothing is signed or published. The `release`
+   environment also needs his approval (required reviewer, since 2026-12-01): he reads the summary, then approves or
+   rejects. Unsigned PyInstaller builds draw machine-learning false alarms from small engines (Bkav, DeepInstinct,
+   SecureAge gave 1.4.1's unsigned builds 3 of about 69; one build also drew Microsoft's `Wacatac.B!ml`, which
+   Microsoft cleared as a false positive); that's his call, never a reason to skip the check. After publishing,
+   `virustotal-signed` checks the published files and the `notes` job adds a "VirusTotal, …" line to the notes. PyPI runs when `PYPI` is `on` (Trusted Publishing,
    environment `pypi`).
 5. Update the Scoop manifest in jamesccupps/scoop-bucket (`bucket/driftwatch.json`: version, url, hash).
 6. `update-test.yml` runs after `release.yml`: the released exe and folder build update themselves on Windows
