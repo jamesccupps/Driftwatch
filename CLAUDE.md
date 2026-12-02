@@ -82,7 +82,8 @@ python driftwatch.py --repos . --all-commits --open
    environment `pypi`).
 5. Update the Scoop manifest in jamesccupps/scoop-bucket (`bucket/driftwatch.json`: version, url, hash).
 6. `update-test.yml` runs after `release.yml`: the released exe and folder build update themselves on Windows
-   (`DRIFTWATCH_PRETEND_VERSION=0.0.1`). It must pass; a broken updater is fixed with a new release, and copies on
+   (`DRIFTWATCH_PRETEND_VERSION=0.0.1`). It first checks the release is marked Latest on GitHub (the updater offers
+   the latest; a release made again in the browser can come out labelled None). It must pass; a broken updater is fixed with a new release, and copies on
    the broken one need one manual download.
 7. SourceForge (`driftwatch`) mirrors each release through its GitHub integration. If a file is missing there (it
    misses files attached after the release was created), editing the release notes on GitHub re-triggers it.

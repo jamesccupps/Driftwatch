@@ -23,6 +23,21 @@ jobs:
     env:
       DRIFTWATCH_PRETEND_VERSION: "0.0.1"
     steps:
+      # The updater offers GitHub's latest release, so a release that isn't marked Latest reaches nobody, and this test
+      # would quietly try an older one (1.4.1's first run updated to 1.4.0: re-creating the release in the browser had
+      # left its label at None).
+      - name: The new release is GitHub's latest
+        if: github.event_name == 'workflow_run'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          $latest = gh release view --repo $env:REPO --json tagName --jq .tagName
+          if ($latest -ne $env:TAG) { throw "$env:TAG isn't marked Latest on GitHub ($latest is): the updater offers $latest. Edit the release, set it as Latest, and run this again." }
+          "$env:TAG is the latest release"
+
       - name: Download the latest release
         shell: pwsh
         env:
