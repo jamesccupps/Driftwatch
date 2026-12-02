@@ -64,6 +64,7 @@ python driftwatch.py --repos . --all-commits --open
    (`tools/review_bundle.py <last reviewed commit>`; REVIEW.md's "Outside reviews" names it). Its answer goes in
    `reviews/` and each point into REVIEW.md, fixed or answered, before the release. Docs that only record a review's
    outcome don't need another round.
+   The README, site and SECURITY.md describe this without a count of rounds; keep it that way.
    Ask the owner before tagging. Tag `vX.Y.Z` and push it.
 3. `release.yml` tests, builds `Driftwatch.exe`, runs it, and attaches the exe, the zip and `SHA256SUMS.txt`.
    A file on a release is never replaced; a bad file is fixed with a new version.

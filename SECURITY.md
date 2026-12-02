@@ -26,7 +26,8 @@ Expect an answer within a few days.
 
 ## Outside reviews
 
-Other AI models have reviewed the code six times (Google's Gemini five times). [REVIEW.md](REVIEW.md#outside-reviews)
+Other AI models review the code: Google's Gemini read 1.3.0 in full and reviews every change since before it's
+released; another model read 1.1.0. [REVIEW.md](REVIEW.md#outside-reviews)
 lists every point and what was done about it, and [reviews/](reviews/) holds the latest reviews' full text. They're
 reviews by AI models that the maintainer ran, not a security firm's audit. A real audit, or your own reading, is
 welcome: report what you find as above.

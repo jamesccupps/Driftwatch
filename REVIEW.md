@@ -32,9 +32,8 @@ yourself.
 
 ## Outside reviews
 
-Driftwatch has been reviewed six times by AI models other than the one that writes it: another model read 1.1.0,
-and Google's Gemini read 1.3.0, then every change from 1.3.0 to 1.4.1, two rounds of fixes for that review, and the
-fixes from the owner's desktop report. James ran
+Driftwatch has been reviewed by AI models other than the one that writes it: another model read 1.1.0, and Google's
+Gemini read 1.3.0 in full and, since then, every change before it's released, round by round (each round below). James ran
 each review and passed the answer back; every point was checked against the code, and what was done about each is
 below. These are reviews by other AI models, not an audit by a security firm, and the checking was done by Claude,
 the author. So the full text of the reviews since 1.4.1 is in [reviews/](reviews/), next to what was done about
@@ -223,6 +222,12 @@ ways the others went too far. All five hold up and are fixed, with its examples 
 
 Its one other note: the project page now loads Cloudflare's visitor counter (a commit from another session). That's
 the website only; Driftwatch itself and its reports load nothing.
+
+A pass on those five fixes (`tools/review_bundle.py d5cee6f`, commit 4282693; [its answer](reviews/gemini-1.4.1-desktop-2.md))
+called all five closed and found one small gap: the words a label may name came from the whole command, quoted
+strings included, so a commit message ("final verdict on cache") could make "**Final verdict:** All tests pass"
+minor. They come from the command without its quoted strings now, plus the folders in quoted paths
+(`names_in_command`), with that example as a test.
 
 ## Every judgement call that lowers the count
 

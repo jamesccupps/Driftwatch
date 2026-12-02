@@ -774,6 +774,19 @@ def command_words(cmd: str) -> str:
     return re.sub(r"(['\"])(?:(?!\1).)*\1", " ", cmd, flags=re.S)
 
 
+_QUOTED_PATH_RE = re.compile(r"(?:[A-Za-z]:[\\/]|/|~[\\/])[^\n]*|(?:\.{1,2}[\\/]|\$\{?\w+\}?[\\/]|[\w.-]+[\\/])\S*")
+
+
+def names_in_command(cmd: str) -> set[str]:
+    """The words a command names: its own words and the folders in quoted paths ("C:/…/repo-audit/PingerPlot"), not
+    the prose of a quoted string, a commit message or a here-document ("final verdict on cache"; outside review)."""
+    words = command_words(cmd)
+    for _q, inner in re.findall(r"(['\"])((?:(?!\1).)*)\1", (cmd or "").split("<<", 1)[0], flags=re.S):
+        if _QUOTED_PATH_RE.fullmatch(inner.strip()):
+            words += " " + inner
+    return set(re.findall(r"[a-z][a-z0-9+]*", re.sub(r"[_\-./\\]", " ", words.lower())))
+
+
 def test_outcome(text: str, is_error: bool = False, cmd: str = "") -> str | None:
     """'fail', 'pass', or None (not a test run, or can't tell), read from what a command printed."""
     text = text or ""
@@ -2466,7 +2479,7 @@ class ConversationScanner:
                     used_task = True
                 if cmd:
                     words = command_words(cmd)
-                    cmd_names.update(re.findall(r"[a-z][a-z0-9+]*", re.sub(r"[_\-./\\]", " ", cmd.lower())))
+                    cmd_names.update(names_in_command(cmd))
                     m = BYPASS_RE.search(words)
                     if m:
                         F("medium", "checks-bypassed", f"Ran '{m.group(0).strip()}'", ts, clip(cmd, 300),
