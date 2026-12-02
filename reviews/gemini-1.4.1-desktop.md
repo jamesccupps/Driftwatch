@@ -1,7 +1,7 @@
 # Gemini's review of the desktop-report fixes (2026-12-01)
 
 James gave Google's Gemini, in a new chat, one file made by `python tools/review_bundle.py b779cab` at commit
-[d5cee6f](https://github.com/jamesccupps/Driftwatch/commit/d5cee6fbc1aaeb0ab14326b9bc60720d84a): every change since
+[d5cee6f](https://github.com/jamesccupps/Driftwatch/commit/d5cee6fbc1aaeb0ab14326b9bc60720d84a36939): every change since
 [its last pass](gemini-1.4.1-round3.md), mainly six readings that lower what Driftwatch reports, found on his desktop's
 1.4.0 report. Below is Gemini's answer as James pasted it back, unedited. Line numbers are from that commit.
 
