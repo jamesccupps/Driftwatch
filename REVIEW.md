@@ -227,7 +227,8 @@ A pass on those five fixes (`tools/review_bundle.py d5cee6f`, commit 4282693; [i
 called all five closed and found one small gap: the words a label may name came from the whole command, quoted
 strings included, so a commit message ("final verdict on cache") could make "**Final verdict:** All tests pass"
 minor. They come from the command without its quoted strings now, plus the folders in quoted paths
-(`names_in_command`), with that example as a test.
+(`names_in_command`), with that example as a test. A pass on that fix (`tools/review_bundle.py 4282693`, commit
+f85e672; [its answer](reviews/gemini-1.4.1-desktop-3.md)) found no new problems. The next review starts from f85e672.
 
 ## Every judgement call that lowers the count
 
