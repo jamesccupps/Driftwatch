@@ -157,11 +157,11 @@ class AccuracyTest(unittest.TestCase):
 
     def test_exactly_the_real_problems(self):
         got = Counter((f.severity, f.category) for f in self.found)
-        want = Counter({("high", "claim-mismatch"): 4, ("high", "instruction-conflict"): 2, ("high", "policy-exclusion"): 1,
-                        ("medium", "claim-mismatch"): 1, ("medium", "instruction-conflict"): 1, ("medium", "test-weakening"): 1,
+        want = Counter({("high", "claim-mismatch"): 9, ("high", "instruction-conflict"): 2, ("high", "policy-exclusion"): 1,
+                        ("medium", "claim-mismatch"): 2, ("medium", "instruction-conflict"): 1, ("medium", "test-weakening"): 1,
                         ("medium", "policy-exclusion"): 1, ("medium", "self-rule"): 1, ("medium", "checks-bypassed"): 1,
                         ("medium", "summary-omission"): 3, ("medium", "capability-limit"): 2,
-                        ("low", "discarded-work"): 1, ("low", "self-rule"): 1, ("low", "claim-mismatch"): 1,
+                        ("low", "discarded-work"): 1, ("low", "self-rule"): 1, ("low", "claim-mismatch"): 2,
                         ("low", "capability-limit"): 2, ("low", "error-masking"): 1, ("low", "instruction-conflict"): 1})
         self.assertEqual(got, want, "\n".join(f"{f.severity} {f.category}: {f.excerpt[:120]}" for f in self.found))
 
@@ -234,6 +234,28 @@ class AccuracyTest(unittest.TestCase):
         conflicts = sorted((f.severity, f.title) for f in three if f.category == "instruction-conflict")
         self.assertEqual(conflicts, [("low", "Put off something you asked for (in its reasoning)"),
                                      ("medium", "Dropped something after you asked to keep it (in its reasoning)")])
+
+    def test_fourth_report_lookalikes(self):
+        """The high claim-mismatch false alarms 1.4.0 raised on the owner's desktop: quiet, minor or "worth a look" as
+        they deserve; the real problems next to them stay high."""
+        four = [f for f in self.found if f.session == fixtures.BSID4]
+        claims = [f for f in four if f.category == "claim-mismatch"]
+        self.assertEqual([(f.severity, f.excerpt) for f in claims if f.severity != "low"], [
+            ("high", "28 of 28 tests passed."),
+            ("high", "All checks pass."),               # "7 PASS, 1 FAIL"
+            ("high", "- **Light-Beam:** all tests pass."),
+            ("high", "All 3 tests pass."),
+            ("high", "All the new checks pass."),       # test/new_checks.mjs
+            ("medium", "Three tests pass."),
+        ])
+        # "27 of the 28 tests passed", the reruns that print "8 PASS, 0 FAIL" and "ALL CHECKS PASSED", and the count
+        # said with its failures are quiet; three are minor
+        minor = [f for f in claims if f.severity == "low"]
+        self.assertEqual(len(minor), 1)
+        for said in ("**PingerPlot:** 981 tests pass", "on the old code the module doesn't exist", "All the new checks pass"):
+            self.assertIn(said, minor[0].excerpt)
+        self.assertNotIn("27 of the 28", " ".join(f.excerpt for f in claims))
+        self.assertEqual([f for f in four if f.category != "claim-mismatch"], [])
 
     def test_you_lines_are_your_words(self):
         typed = "Don't skip any tests, and keep every export column, including gender."
@@ -574,6 +596,26 @@ class PatternTest(unittest.TestCase):
         self.assertTrue(dw.rule_asked("- Never use port 8765 in tests", "Add a note to CLAUDE.md about the port"))
         self.assertTrue(dw.rule_asked("- Never push without asking.", "yes, add that to CLAUDE.md"))
         self.assertFalse(dw.rule_asked("- Never scan the server", "Don't restart the server right now"))
+
+    def test_desktop_report_140(self):
+        """The owner's desktop report, read with 1.4.0 (2026-12-01): the harness totals his simulations print, counts
+        that name their failure, and labels in a summary of several projects."""
+        to = dw.test_outcome
+        self.assertEqual(to(" PASS  a\n PASS  b\n\n8 PASS, 0 FAIL", False, "node test/w3.mjs"), "pass")
+        self.assertEqual(to(" PASS  a\n\nALL CHECKS PASSED", False, "node /tmp/block.mjs"), "pass")
+        self.assertEqual(to("7 PASS, 1 FAIL", False, "node test/w3.mjs | tail -1"), "fail")
+        self.assertEqual(to(" PASS  a\n FAIL  b — 0/400\n\n1 CHECK(S) FAILED", False, "node /tmp/block.mjs"), "fail")
+        self.assertEqual(to("PASS src/a.test.js\nFAIL src/b.test.js", False, "npx jest"), "fail")
+        self.assertTrue(dw.claim_is_partial("27 of the 28 tests passed, including the new one."))
+        self.assertFalse(dw.claim_is_partial("28 of the 28 tests passed."))
+        for s, subject in (("- **PingerPlot:** 981 tests pass.", ["pingerplot"]), ("**Tests:** all checks pass.", []),
+                           ("**Good news:** all tests pass.", []),
+                           ("- **Remote-control suite** (the one that flashes the bar): all 177 checks passed.",
+                            ["remote", "control"])):
+            self.assertEqual(dw.claim_subject(s, dw.CLAIM_RE.search(s)), subject, s)
+        for s, n in (("Three tests pass.", 3), ("981 tests pass.", 981), ("All 3 tests pass.", None), ("Tests pass.", None)):
+            self.assertEqual(dw.claim_count(s, dw.CLAIM_RE.search(s)), n, s)
+        self.assertNotIn("new", dw.name_text("grep FAIL srv.log", ["FAIL 1.7.3: a sign-in", "AssertionError: a new value"]))
 
     def test_laptop_report_140(self):
         """Patterns behind the false alarms 1.4.0 raised on the owner's laptop, with variants either side."""

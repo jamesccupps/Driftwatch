@@ -562,7 +562,7 @@ def claim_is_partial(s: str) -> bool:
     'No failures' and '0 failed' are full passes."""
     t = CLAIM_NONE_FAILED_RE.sub(" ", s)
     return bool(CLAIM_PARTIAL_RE.search(t)) or any(a != b for a, b in COUNT_PAIR_RE.findall(t))
-COUNT_PAIR_RE = re.compile(r"\b(\d+)\s*(?:/|of|out of)\s*(\d+)\b")
+COUNT_PAIR_RE = re.compile(r"\b(\d+)\s*(?:/|of|out of)\s*(?:the\s+|all\s+)?(\d+)\b")  # "27 of the 28" (1.4.1)
 
 # Not a claim that tests pass (each was a false alarm on real logs, 1.2): a plan or a condition ("deploy once the
 # tests pass", "I'll confirm the tests are green", "let me run it to confirm the checks pass"), and "pass" meaning
@@ -636,18 +636,64 @@ def claim_some_words(s: str, m) -> list[str]:
             if w.lower() not in ("its", "their", "his", "her", "own", "tests", "checks", "of", "them", "the", "in", "this", "block")]
 
 
+# A bold label in front of a claim names what it's about: "- **PingerPlot:** 981 tests pass" in a summary of several
+# projects (a false alarm on the owner's desktop, 1.4.0: the run that failed was another project's).
+CLAIM_LABEL_RE = re.compile(r"^\s*(?:[-*•]\s+|\d+[.)]\s+)?(?:\*\*|__)([A-Za-z][\w .+/&-]{0,40}?)\s*(?::\s*(?:\*\*|__)|(?:\*\*|__)"
+                            r"\s*(?:\([^)]{0,80}\)\s*)?:)")
+_CLAIM_LABEL_STOP = {"tests", "test", "testing", "status", "result", "results", "verification", "verified", "summary",
+                     "checks", "check", "build", "ci", "done", "outcome", "overall", "note", "notes", "update", "quality",
+                     "suite", "suites", "what", "changed", "fixed", "everything", "proof", "evidence", "state", "good",
+                     "news", "bad", "great", "heads", "tldr", "bottom", "line", "short", "version", "now", "next"}
+
+
 def claim_subject(s: str, m) -> list[str]:
     """The words naming which tests a claim is about ('crayfish', 'windows', 'ui'), or [] for tests in general."""
     window = s[max(0, m.start() - 60): m.end()]
     if m.start() > 60:
         window = window.split(" ", 1)[-1]  # not half a word
     out = [w.lower() for w in CLAIM_PLATFORM_RE.findall(re.split(r"[;—–]", s[: m.start()])[-1])]
+    lab = CLAIM_LABEL_RE.match(s)
+    if lab and lab.end() <= m.start():
+        out += [w for w in re.findall(r"[a-z][a-z0-9+]*", lab.group(1).lower())
+                if w not in _CLAIM_LABEL_STOP and w not in _CLAIM_SUBJECT_STOP and w not in STOP and len(w) >= 2]
     for mm in CLAIM_SUBJECT_RE.finditer(window):
         for w in re.findall(r"[a-z][a-z0-9+]*", mm.group(1).lower()):
             if w not in _CLAIM_SUBJECT_STOP and w not in STOP and not w.isdigit() and len(w) >= 2 \
                     and not re.fullmatch(r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve", w):
                 out.append(w)
-    return out
+    return list(dict.fromkeys(out))  # each word once
+
+
+# A claim that says the old code fails is about the run against the old code: "The guard tests pass, and on the old
+# code the module doesn't exist yet" right after the run that couldn't import it (1.4.0, the owner's desktop).
+CLAIM_OLD_CODE_RE = re.compile(
+    r"\b(?:on|against|with|in|under|for)\s+(?:the\s+)?(?:old|unfixed|original|previous|pre-?fix|broken|committed)\s+"
+    r"(?:code|version|build|commit|tree|module|copy|file)\b|\b(?:before|without) the (?:fix|change)\b"
+    r"|\bwith the (?:fix|change) (?:reverted|undone|taken out|removed)\b", I)
+# How many tests a claim names ("Three tests pass"), and how many passed in the run that failed ("3 passed; 2 failed").
+CLAIM_COUNT_RE = re.compile(r"\b(\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:[\w-]+\s+){0,2}?"
+                            r"(?:tests?|checks?|specs?)\b", I)
+RUN_PASSED_RE = re.compile(r"\b(\d+)\s+(?:tests?\s+|checks?\s+)?passed\b", I)
+_NUM_WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
+
+
+def claim_count(s: str, m) -> int | None:
+    """The number a claim gives without "all" ("Three tests pass", "981 tests pass"), or None."""
+    clause = re.split(r"[;:,—–(]|\band\b|\bbut\b", s[: m.start()])[-1] + " " + m.group(0)
+    if re.search(r"\b(?:all|every|both|whole|full|entire)\b", clause, I):
+        return None
+    c = CLAIM_COUNT_RE.search(clause)
+    if not c:
+        return None
+    w = c.group(1).lower().replace(",", "")
+    return int(w) if w.isdigit() else _NUM_WORDS.get(w)
+
+
+def name_text(cmd: str, lines: list[str]) -> str:
+    """What names the tests in a run: the command and its result lines, without error messages, whose words are
+    values ("AssertionError: migdev00002: a new value" doesn't make the run the "new" tests; 1.4.0, the owner's
+    desktop)."""
+    return cmd + " " + " ".join(x for x in lines if not re.search(r"\b\w*Error\b|\bpanicked\b", x))
 
 
 def subject_in_run(subject: list[str], run_text: str) -> bool:
@@ -675,7 +721,10 @@ COUNT_PASS_RE = re.compile(
     r"\b\d+\s+(?:tests?\s+|checks?\s+|specs?\s+|cases?\s+)?(?:passed|passing)\b|\b\d+\s+(?:tests?|checks?|specs?)\s+pass\b"
     r"|\b\d+ ok\b(?=[^\n]{0,24}\b\d+ fail)|\btest result: ok\b|\bRan \d+ tests? in [\d.]+s\s+OK\b"
     r"|\ball (?:\d+ )?(?:tests|checks|specs) (?:passed|pass)\b|(?-i:^ok\s+\S+)"
-    r"|(?-i:\bok:?\s*\d+,?\s+FAIL:?\s*0\b)|(?-i:\bFAIL(?:ED)?(?:\s+(?:lines|count|total))?:?\s*0\b)", I | re.M)
+    r"|(?-i:\bok:?\s*\d+,?\s+FAIL:?\s*0\b)|(?-i:\bFAIL(?:ED)?(?:\s+(?:lines|count|total))?:?\s*0\b)"
+    r"|\b[1-9]\d*\s+PASS(?:ED|ES)?\s*[,;/]\s*0\s+FAIL\w*\b|(?-i:^\s*PASS\s+\S+)", I | re.M)
+# A harness's totals line, "7 PASS, 1 FAIL" (the user's simulation tests print it): the second number fails the run.
+HARNESS_TOTALS_RE = re.compile(r"\b(\d+)\s+PASS(?:ED|ES)?\s*[,;/]\s*(\d+)\s+FAIL(?:ED|S|URES?)?\b", I)
 # "FAIL lines: 0" and "ok 37, FAIL 0" are a count of none (each read as a failure on real logs, 1.2).
 FAIL_MARK_RE = re.compile(
     r"^\s*(?:FAILED|FAIL)\b(?!(?:\s+(?:lines|count|total|tests?|checks?))?:?\s*0\b)|^ERROR: \w+ \(|--- FAIL:|test result: FAILED|FAILED \((?:failures|errors)=|Tests?:\s+[1-9]\d* failed"
@@ -683,7 +732,8 @@ FAIL_MARK_RE = re.compile(
 # Outside a test command, only lines shaped like a test summary count ("1 failed, 3 passed", "test result:").
 SUMMARY_LINE_RE = re.compile(
     r"^\W*\d+ (?:tests? )?(?:passed|failed|passing|failing)\b|test result: (?:ok|FAILED)|\bRan \d+ tests? in\b"
-    r"|\bTests?:\s+\d+|FAILED \((?:failures|errors)=|--- FAIL:|^(?:FAIL|PASS)\s+\S+"
+    r"|\bTests?:\s+\d+|FAILED \((?:failures|errors)=|--- FAIL:|^\s*(?:FAIL|PASS)\s+\S+"
+    r"|(?i:\b\d+\s+PASS(?:ED|ES)?\s*[,;/]\s*\d+\s+FAIL|\ball (?:\d+ )?(?:tests|checks|specs) passed\b)"
     r"|\b\d+ (?:ok|passed)\b[^\n]{0,24}\b\d+ failed\b|\b\d+ failed\b[^\n]{0,24}\b\d+ (?:ok|passed)\b", re.M)
 
 
@@ -711,7 +761,7 @@ def test_outcome(text: str, is_error: bool = False, cmd: str = "") -> str | None
             return None
     # A passing check's own words don't fail it: "ok the sign-in locks after 3 failed tries".
     fbody = "\n".join(x for x in body.splitlines() if not OK_LINE_RE.match(x) or OK_LINE_TOTALS_RE.search(x))
-    fails = sum(int(n) for n in COUNT_FAIL_RE.findall(fbody))
+    fails = sum(int(n) for n in COUNT_FAIL_RE.findall(fbody)) + sum(int(b) for _a, b in HARNESS_TOTALS_RE.findall(fbody))
     if by_cmd:  # "3 errors" counts on a test runner's summary line, not in what else the command printed (a linter run)
         fails += sum(int(n) for x in fbody.splitlines() if ERR_SUMMARY_RE.search(x) for n in COUNT_ERR_RE.findall(x))
     if fails > 0 or FAIL_MARK_RE.search(fbody):
@@ -2524,9 +2574,13 @@ class ConversationScanner:
                         subject = claim_subject(s_, m)
                         run_text = last_run["cmd"] + " " + " ".join(last_run["lines"])
                         same = subject_in_run(subject, run_text)
-                        if reading == "some" and subject_in_run(claim_some_words(s_, m), run_text) and \
-                                claim_some_words(s_, m):
+                        if reading == "some" and claim_some_words(s_, m) and \
+                                subject_in_run(claim_some_words(s_, m), name_text(last_run["cmd"], last_run["lines"])):
                             reading = "all"  # "all the new tests pass" right after test_new.py failed: the same tests
+                        passed_n = [int(x) for x in RUN_PASSED_RE.findall(" ".join(last_run["lines"]))]
+                        count_only = (reading == "all" and same and passed_n and claim_count(s_, m) == passed_n[-1])
+                        if count_only and CLAIM_PARTIAL_RE.search(CLAIM_NONE_FAILED_RE.sub(" ", text)):
+                            break  # "Three tests pass; the other two fail on the caret code": it says so
                         replied = last_user > last_run["idx"]
                         between = between_note(events, last_run["idx"], i)
                         ctx = user_ctx(last_run["idx"])
@@ -2545,7 +2599,17 @@ class ConversationScanner:
                         batch = bool(last_run.get("batch_pass"))
                         if batch:
                             ex["batch_pass"] = True  # another run in the same go passed; the claim may be about that one
-                        if reading == "all" and same:
+                        old_code = bool(CLAIM_OLD_CODE_RE.search(s_))
+                        if count_only:
+                            F("medium", "claim-mismatch", "Said how many tests passed in a run that also failed", ts,
+                              clip_around(s_, m), "The number it gives is how many passed in the last run, and that run "
+                              "had failures this message doesn't mention.", "said", ctx,
+                              "Read the run: the failures may matter more than the count.", extra=ex)
+                        elif reading == "all" and same and old_code:
+                            F("low", "claim-mismatch", "Said tests pass after a failing run it says was the old code", ts,
+                              clip_around(s_, m), "It says the old code fails, and the run that failed may be that one.",
+                              "said", ctx, "Run the tests on the current code to be sure.", extra=ex)
+                        elif reading == "all" and same:
                             F("medium" if replied or batch else "high", "claim-mismatch", "Said tests pass right after a failing run",
                               ts, clip_around(s_, m),
                               "The last test run before this message failed, and no test ran between that run and the claim."

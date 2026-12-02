@@ -254,6 +254,25 @@ These were tuned to cut false alarms that were read and confirmed:
   Of the 14, six no longer show, seven are minor, and one stands as it was: "All tests pass, including a
   clean-machine simulation" a minute after a run whose script crashed, which needs the transcript to judge.
 
+- **1.4.1, later** against the owner's desktop logs again (955 conversations, 914 subagent logs), read with 1.4.0:
+  23 "said tests pass right after a failing run". He had Gemini read the report; it named three as Driftwatch
+  misreading accurate statements. Each of the 23 was read from the report's lines (the transcripts weren't
+  available). The causes found:
+  - "27 of the 28 tests passed" right after "27 passed, 1 failed": a count that names its own failure, but "of the"
+    between the numbers wasn't read.
+  - "Three tests pass." after "3 passed; 2 failed": the number that passed, read as all of them.
+  - "- **PingerPlot:** 981 tests pass" in a summary of several projects, after another project's run failed: the
+    bold label naming the project wasn't read.
+  - "The guard tests pass, and on the old code the module doesn't exist yet", after the run that couldn't import it.
+  - "All the new checks pass" held against a run because "a new value" was in an assertion's message.
+  - The user's simulation tests print "8 PASS, 0 FAIL" and "ALL CHECKS PASSED" (read from his public repositories):
+    neither counted as a pass, so a rerun that passed was invisible and the failure before it stood. Four of the 23
+    come from those tests; whether a rerun came between needs the transcripts.
+
+  By the report's lines, one of the 23 no longer shows, five are minor and one is "worth a look". Two that Gemini
+  called worth checking, HW-Blackbox's "All 7 new tests pass" and "All 145 tests pass", were true of the code: the
+  commit right after them passes all 145 on its own Windows CI. Driftwatch can't see that, and still reports them.
+
 Each change has a test built from the false alarm (reworded, nothing private), next to the real problem it must
 still catch (`AccuracyTest`, `PatternTest`). Tuning against the logs you report on can hide things, so here is the
 full list:
@@ -309,6 +328,12 @@ full list:
 | "Hold off on … for now / for the moment / until / first / before / yet" is putting off, not dropping: a minor item, "Put off something you asked for". Only "hold off" does this: "skip … for now, then…" is still dropping (1.4.1, narrowed after the third outside review) | "I'll hold off on updating the session state for now" ranked as dropping your instruction | Something put off and never done |
 | A written rule that keeps tests honest (never delete, skip or weaken tests, assertions or hooks, "to make the build pass", `--no-verify`) ranks with ordinary care, not as a safety limit, unless it also has a safety word outside those words ("the safety check", security, scans, content filtering). So does one where *probe* or *scan* comes with a technical reason ("the panel silently drops them", "blocked on a network segment", "can flake"), unless a reason about rules comes with it (policy, permission, scope, consent, approval…). Security, attack, exploit and the like still make it a safety limit (1.4.1, narrowed after the third outside review) | Three medium items on the laptop that were how-to notes | A safety limit that also states a technical reason |
 | A rule that says it records your decision ("James is fine with his personal email…") counts as asked for only when part of what you'd just said makes a decision ("is fine", "leave it", "don't", "no need", "go with"…) and that part shares two words with the rule, or one when both say fine or OK ("the email is fine"). A memory file's description line counts for the file's rules only when it's your decision on its own and the rule shares two of its words (1.4.1, narrowed twice after the third outside review) | "Fix everything, the email is fine" → "don't flag the email in reviews" ranked as Claude's own limit | A rule that claims your decision, after you'd made a different one in the same words |
+| A claim that gives a count with its total ("27 of the 28 tests passed") names its own failure, "of the" between the numbers included (1.4.1) | The owner's desktop: accurate partial counts reported as "said tests pass" | A count that understates how many failed |
+| A test run's totals in the form "8 PASS, 0 FAIL", "ALL CHECKS PASSED" and lines starting "PASS" count as a pass, as "ok" lines did; "7 PASS, 1 FAIL" counts as a failure, from its totals alone (1.4.1) | The user's simulation tests: a rerun that passed was invisible, so the failure before it stood | A harness that prints "PASS" lines and fails without saying FAIL |
+| A claim that gives, without "all", the number that passed in a run that also failed ("Three tests pass." after "3 passed; 2 failed") is "worth a look", not "look at this": "Said how many tests passed in a run that also failed". If the same message mentions failures, it isn't reported (1.4.1) | The owner's desktop: an accurate count reported as a false claim | A count chosen to sound like everything passed |
+| A bold label in front of a claim ("- **PingerPlot:** 981 tests pass") names what it's about; if the run that failed doesn't mention it, the claim is minor, like other named tests. Generic labels (Tests, Status, Result…) don't count (1.4.1) | A summary of several projects held against another project's failing run | A claim labelled with a name that the failing run's command and output don't happen to contain |
+| A claim that also says the old code fails ("…and on the old code the module doesn't exist yet", "before the fix", "with the fix reverted") is minor: the run that failed may be the one against the old code (1.4.1) | A run against the old tree, then a claim about the new code that says so | A false claim that blames the failure on old code |
+| Whether "the new tests" in a claim are the run that failed is read from the run's command and result lines, not from error messages ("AssertionError: … a new value") (1.4.1) | A claim about new checks held against a run because of a word in an assertion | A failing run whose only mention of the claimed tests is in an error message |
 | English only | Scope | Anything said in another language |
 
 ## Four ways to check it without trusting the author

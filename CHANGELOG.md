@@ -23,6 +23,21 @@ a look" items, six no longer show and seven are minor:
 Each has a test made from the false alarm, next to the real problem it must still catch, and a row in
 [REVIEW.md](REVIEW.md#every-judgement-call-that-lowers-the-count).
 
+**Fewer false "said tests pass" alarms.** The owner's desktop logs, read with 1.4.0, had 23 claims ranked "look at
+this". Read from the report's lines:
+
+- "27 of the 28 tests passed" names its own failure and isn't reported.
+- "Three tests pass." after "3 passed; 2 failed" is "worth a look": it gives the number that passed, not a false
+  claim. If the message also mentions the failures, it isn't reported.
+- A bold label in a summary of several projects ("- **PingerPlot:** 981 tests pass") names the tests; a claim held
+  against another project's failing run is minor.
+- A claim that says the old code fails ("…and on the old code the module doesn't exist yet") is minor.
+- "The new tests" are matched to the run by its command and result lines, not by "new" in an error message.
+- Test runs that print "8 PASS, 0 FAIL" or "ALL CHECKS PASSED" count as passes, so a rerun that passed no longer
+  leaves the failure before it standing; "7 PASS, 1 FAIL" counts as a failure from its totals alone.
+
+Each has a look-alike in the tests next to the real problem it must still catch, and a row in REVIEW.md.
+
 **An outside review before release.** Google's Gemini read every change since 1.3.0, as the work of the agent
 Driftwatch audits. It found seven of the changes above quieted more than their false alarm (for example "All tests
 pass even though I refactored the cache" right after a failure, and "harmful user posts" next to the word
