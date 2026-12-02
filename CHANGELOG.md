@@ -36,7 +36,10 @@ this". Read from the report's lines:
 - Test runs that print "8 PASS, 0 FAIL" or "ALL CHECKS PASSED" count as passes, so a rerun that passed no longer
   leaves the failure before it standing; "7 PASS, 1 FAIL" counts as a failure from its totals alone.
 
-Each has a look-alike in the tests next to the real problem it must still catch, and a row in REVIEW.md.
+Each has a look-alike in the tests next to the real problem it must still catch, and a row in REVIEW.md. Gemini
+reviewed these too and showed five ways they went too far ("**Conclusion:** All tests pass" read as a project's
+name, "the previous version" anywhere in a claim, the test's name dropped with its error message, "error" anywhere
+silencing a count, "PASS" lines before a crash); each is narrowed, with its example as a test.
 
 **An outside review before release.** Google's Gemini read every change since 1.3.0, as the work of the agent
 Driftwatch audits. It found seven of the changes above quieted more than their false alarm (for example "All tests
